@@ -23,4 +23,29 @@
 {% else %}
 <p>Keine fälligen Wiedervorlagen. 🎉</p>
 {% endif %}
+
+<h2>Eskalationsleiter</h2>
+<p class="hint">Frist verstrichen → Mahnung → (14 Tage) Final Notice → (7 Tage) Beschwerde bei der
+Aufsichtsbehörde. Läuft auch automatisch per systemd-Timer; hier kannst du es von Hand anstoßen.
+Es wird nur eskaliert, wenn kein unversandter Entwurf im Ausgang liegt.</p>
+<form method="post" action="/rechecks/run" class="inline-form">
+  <button type="submit">Eskalationslauf starten</button>
+</form>
+{% if actions is not none %}
+  {% if actions %}
+  <table class="table">
+    <tr><th>Anfrage</th><th>Broker</th><th>Aktion</th><th>Betreff</th></tr>
+    {% for a in actions %}
+    <tr>
+      <td><a href="/requests/{{ a.id }}">#{{ a.id }}</a></td>
+      <td>{{ a.broker }}</td>
+      <td>{{ a.action }}</td>
+      <td>{{ a.subject or '–' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p>Keine Eskalationen fällig.</p>
+  {% endif %}
+{% endif %}
 {% endblock %}

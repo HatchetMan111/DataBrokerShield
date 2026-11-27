@@ -1,22 +1,32 @@
-"""Brief-/Mail-Vorlagen für Löschungsanfragen (DSGVO, CCPA, generisch)."""
+"""Brief-Engine (Phase 2 des Merge-Plans): regionabhängige Anfragen.
 
-from .models import LawBasis, Profile
+EU-/DE-Broker: deutscher Brief mit vollständigen Identifikatoren — die können
+sonst nicht zuordnen. Zitiert Art. 17 (Löschung), Art. 21 (Widerspruch),
+Art. 12(3) (Frist), Art. 17(2) (Dritte informieren) und Art. 19.
+
+US-/globale Broker: englischer Brief aus der fdb-Engine. Datenminimierung:
+nur Name, E-Mail und Ort — keine Straße, kein Geburtsdatum, keine Telefon-
+nummer. Zusätzlich Zweckbindungssatz (Art. 5(1)(b)) und Passgenau-Satz gegen
+Namensverwechslungen.
+"""
+
+from __future__ import annotations
+
+from . import engine as fdb
+from .fdb_common import LAW_KEYS, to_fdb_broker, to_fdb_profile
+from .models import Broker, LawBasis, Profile
 
 
-def _gdpr_body(p: Profile, broker_name: str) -> str:
-    address = ", ".join(x for x in [p.address, f"{p.zip_code} {p.city}".strip(), p.country] if x)
-    lines = [
-        f"Betreff: Antrag auf Löschung personenbezogener Daten gemäß Art. 17 DSGVO",
-        "",
-        f"Sehr geehrte Damen und Herren bei {broker_name},",
-        "",
-        "hiermit fordere ich Sie gemäß Art. 17 der Datenschutz-Grundverordnung (DSGVO) auf,",
-        "sämtliche personenbezogenen Daten, die Sie über mich gespeichert haben, unverzüglich",
-        "zu löschen. Bitte bestätigen Sie mir die Löschung schriftlich bzw. per E-Mail.",
-        "",
-        "Zu meiner Identifikation:",
-        f"  Name           : {p.first_name} {p.last_name}",
-    ]
+def _full_name(p: Profile) -> str:
+    return f"{p.first_name} {p.last_name}".strip()
+
+
+def _identity_block(p: Profile) -> list[str]:
+    """Vollständige Identifikation — nur für EU-/DE-Broker."""
+    address = ", ".join(
+        x for x in [p.address, f"{p.zip_code} {p.city}".strip(), p.country] if x
+    )
+    lines = [f"  Name           : {_full_name(p)}"]
     if address:
         lines.append(f"  Anschrift      : {address}")
     if p.email:
@@ -25,62 +35,59 @@ def _gdpr_body(p: Profile, broker_name: str) -> str:
         lines.append(f"  Telefon        : {p.phone}")
     if p.date_of_birth:
         lines.append(f"  Geburtsdatum   : {p.date_of_birth}")
-    lines += [
+    return lines
+
+
+def _gdpr_de_subject(ref: str) -> str:
+    return (
+        "Antrag auf Löschung personenbezogener Daten (Art. 17 DSGVO) "
+        f"und Widerspruch (Art. 21 DSGVO) [{ref}]"
+    )
+
+
+def _gdpr_de_body(p: Profile, broker_name: str, ref: str) -> str:
+    lines = [
+        f"Sehr geehrte Damen und Herren bei {broker_name},",
         "",
-        "Bitte teilen Sie mir außerdem mit, an welche Dritte Sie meine Daten weitergegeben",
-        "haben (Art. 19 DSGVO).",
+        "hiermit fordere ich Sie gemäß Art. 17 Abs. 1 der Datenschutz-Grundverordnung",
+        "(DSGVO) auf, sämtliche personenbezogenen Daten, die Sie über mich gespeichert",
+        "haben, unverzüglich zu löschen. Gleichzeitig lege ich gemäß Art. 21 Abs. 1 und",
+        "Abs. 2 DSGVO Widerspruch gegen jede weitere Verarbeitung meiner Daten ein —",
+        "insbesondere gegen Direktwerbung und gegen Profiling.",
+        "",
+        "Nach Art. 12 Abs. 3 DSGVO haben Sie innerhalb eines Monats zu antworten. Nach",
+        "Art. 17 Abs. 2 DSGVO sind Sie verpflichtet, alle Verantwortlichen, denen Sie",
+        "meine Daten mitgeteilt haben, über die Löschung zu informieren (Art. 19 DSGVO).",
+        "",
+        "Zu meiner Identifikation:",
+        *_identity_block(p),
+        "",
+        "Bitte nutzen Sie diese Angaben ausschließlich zur Bearbeitung dieser Anfrage",
+        "(Art. 5 Abs. 1 lit. b DSGVO) und löschen Sie sie, sobald die Anfrage abgeschlossen",
+        "ist. Bitte bestätigen Sie mir die Löschung mit Datum schriftlich bzw. per",
+        "E-Mail oder teilen Sie mir den konkreten Grund einer Ablehnung mit.",
+        "",
+        f"Referenz: {ref}",
         "",
         "Mit freundlichen Grüßen",
-        f"{p.first_name} {p.last_name}",
+        _full_name(p),
     ]
     return "\n".join(lines)
 
 
-def _ccpa_body(p: Profile, broker_name: str) -> str:
-    return "\n".join(
-        [
-            "Subject: Deletion Request under CCPA (Cal. Civ. Code § 1798.105)",
-            "",
-            f"Dear {broker_name},",
-            "",
-            "I request that you delete all personal information you have collected",
-            "about me, as provided by the California Consumer Privacy Act.",
-            "",
-            f"Name : {p.first_name} {p.last_name}",
-            f"Email: {p.email}",
-            "",
-            "Please confirm completion of this request as required by law.",
-            "",
-            "Sincerely,",
-            f"{p.first_name} {p.last_name}",
-        ]
-    )
-
-
-def _generic_body(p: Profile, broker_name: str) -> str:
-    return "\n".join(
-        [
-            f"Subject: Privacy Deletion Request – {p.first_name} {p.last_name}",
-            "",
-            f"Dear {broker_name},",
-            "",
-            "I request the deletion of all personal data you hold about me.",
-            "This request is based on applicable privacy law (GDPR, CCPA or similar).",
-            "",
-            f"Name : {p.first_name} {p.last_name}",
-            f"Email: {p.email}",
-            "",
-            "Please confirm once the data has been removed.",
-            "",
-            "Sincerely,",
-            f"{p.first_name} {p.last_name}",
-        ]
-    )
+def build_request_letter(
+    p: Profile, broker: Broker, law: LawBasis, ref: str
+) -> tuple[str, str]:
+    """Erzeugt (Betreff, Text) je nach Broker-Region. Der Betreff trägt die
+    Referenz — Broker-Antworten zitieren ihn und lassen sich so zuordnen."""
+    if broker.region == "eu":
+        return _gdpr_de_subject(ref), _gdpr_de_body(p, broker.name, ref)
+    # US-/globaler Broker: englischer Brief aus der fdb-Engine, minimale Daten.
+    key = LAW_KEYS.get(law, "policy")
+    return fdb.first_letter(to_fdb_profile(p), to_fdb_broker(broker), key, ref)
 
 
 def build_request_text(p: Profile, broker_name: str, law: LawBasis) -> str:
-    if law == LawBasis.gdpr:
-        return _gdpr_body(p, broker_name)
-    if law == LawBasis.ccpa:
-        return _ccpa_body(p, broker_name)
-    return _generic_body(p, broker_name)
+    """Rückwärtskompatibel: nur Text (ohne Betreff), Broker nur mit Namen."""
+    stub = Broker(name=broker_name, broker_id="stub", region="us")
+    return build_request_letter(p, stub, law, "req-00000000")[1]

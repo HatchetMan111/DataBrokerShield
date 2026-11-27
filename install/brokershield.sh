@@ -238,8 +238,95 @@ install_app() {
   create_service_user
   create_venv
   write_data_dirs
+  install_fdb_engine
   write_env_file
   start_service
+}
+
+install_fdb_engine() {
+  # Phase-1-Merge: fdb-Engine-Liste (offizielle Register, ~1500 Broker) als
+  # Clone nach /opt/fdb; wöchentlicher Timer zieht neue Broker nach.
+  msg_info "Lade fdb-Brokerliste (gary23w/f-ck_data_brokers) …"
+  if [[ -d /opt/fdb/.git ]]; then
+    git -C /opt/fdb pull --ff-only --depth 1 >/dev/null 2>&1 || true
+  else
+    rm -rf /opt/fdb
+    if ! git clone -q --depth 1 "https://github.com/gary23w/f-ck_data_brokers.git" /opt/fdb; then
+      die "Konnte f-ck_data_brokers nicht klonen."
+    fi
+  fi
+  chown -R brokershield:brokershield /opt/fdb
+  msg_ok "fdb-Brokerliste unter /opt/fdb (Import läuft beim ersten Dienststart)."
+}
+
+write_timers() {
+  msg_info "Schreibe systemd-Timer (Broker-Update wöchentlich, Eskalation täglich) …"
+  cat > /etc/systemd/system/${APP_ID}-fdb-update.service <<UNIT
+[Unit]
+Description=BrokerShield – fdb-Brokerliste aktualisieren (git pull + Import)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=${APP_ID}
+Group=${APP_ID}
+WorkingDirectory=/opt/brokershield
+Environment=PYTHONUNBUFFERED=1
+Environment=BROKERSHIELD_DB=/var/lib/brokershield/data/brokershield.db
+EnvironmentFile=-/etc/brokershield/brokershield.env
+ExecStart=/bin/sh -c 'git -C /opt/fdb pull --ff-only --depth 1 && /opt/brokershield/venv/bin/python -m app.seed_fdb /opt/fdb/brokers.json'
+StandardOutput=journal
+StandardError=journal
+UNIT
+
+  cat > /etc/systemd/system/${APP_ID}-fdb-update.timer <<UNIT
+[Unit]
+Description=BrokerShield – wöchentliches fdb-Broker-Update
+
+[Timer]
+OnBootSec=15min
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+  cat > /etc/systemd/system/${APP_ID}-escalate.service <<UNIT
+[Unit]
+Description=BrokerShield – Eskalationslauf (Mahnung/Final Notice/Aufsicht)
+After=${APP_ID}.service
+
+[Service]
+Type=oneshot
+User=${APP_ID}
+Group=${APP_ID}
+WorkingDirectory=/opt/brokershield
+Environment=PYTHONUNBUFFERED=1
+Environment=BROKERSHIELD_DB=/var/lib/brokershield/data/brokershield.db
+EnvironmentFile=-/etc/brokershield/brokershield.env
+ExecStart=/opt/brokershield/venv/bin/python -m app.cli escalate
+StandardOutput=journal
+StandardError=journal
+UNIT
+
+  cat > /etc/systemd/system/${APP_ID}-escalate.timer <<UNIT
+[Unit]
+Description=BrokerShield – täglicher Eskalationslauf
+
+[Timer]
+OnBootSec=10min
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+  systemctl daemon-reload
+  systemctl enable --now ${APP_ID}-fdb-update.timer >/dev/null 2>&1 || true
+  systemctl enable --now ${APP_ID}-escalate.timer >/dev/null 2>&1 || true
+  msg_ok "Timer aktiv: fdb-Update wöchentlich, Eskalationslauf täglich (Persistent=true)."
 }
 
 create_service_user() {
@@ -305,6 +392,7 @@ Group=${APP_ID}
 WorkingDirectory=/opt/brokershield
 Environment=PYTHONUNBUFFERED=1
 Environment=BROKERSHIELD_DB=/var/lib/brokershield/data/brokershield.db
+Environment=BROKERSHIELD_FDB_FILE=/opt/fdb/brokers.json
 EnvironmentFile=-/etc/brokershield/brokershield.env
 ExecStart=/opt/brokershield/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${WEB_PORT} --timeout-graceful-shutdown 5
 Restart=always
@@ -324,6 +412,7 @@ UNIT
 
 start_service() {
   write_systemd_unit
+  write_timers
   systemctl daemon-reload
   systemctl enable ${APP_ID} >/dev/null 2>&1 || true
   msg_ok "${APP_ID}.service aktiviert (Autostart beim Boot, Restart=always)."
@@ -371,7 +460,8 @@ print_guest_summary() {
 ==========================================================
   Web-UI      :  http://${ip}:${WEB_PORT}
   Login       :  Passwort 'admin' (bitte in der UI ändern!)
-  Broker-DB   :  770+ Broker vorgeladen (eraser-MIT-Seed + EU-Kuratierung)
+  Broker-DB   :  ~2200 Broker (eraser-Seed + EU-Kuratierung + fdb-Register-Liste)
+  Automatik   :  fdb-Broker-Update wöchentlich · Eskalationslauf täglich (Timer)
   Container   :  unprivileged LXC, onboot=1
   Daten       :  /var/lib/brokershield (SQLite-DB, überlebt Updates)
   Einstellungen: /etc/brokershield/brokershield.env (Ollama/SMTP/Passwort)

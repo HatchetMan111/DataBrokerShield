@@ -8,6 +8,8 @@ from sqlalchemy import select
 from .. import ollama_client
 from ..config import get_settings
 from ..database import SessionLocal
+from ..engine_adapter import append_history, process_noid, process_reply
+from ..escalation import run_escalations
 from ..mailer import MailError, smtp_ready, send_request
 from ..main import TEMPLATE_DIR
 from ..models import (
@@ -18,7 +20,7 @@ from ..models import (
     TakedownRequest,
     utcnow,
 )
-from ..templates_mail import build_request_text
+from ..templates_mail import build_request_letter
 
 router = APIRouter()
 
@@ -43,9 +45,16 @@ def _load_refs(db, tr: TakedownRequest) -> tuple[Profile, Broker]:
 
 
 def _append_history(tr: TakedownRequest, text: str) -> None:
-    history = list(tr.history or [])
-    history.append({"at": utcnow().isoformat(), "entry": text})
-    tr.history = history
+    append_history(tr, text)
+
+
+def _init_request_letter(db, tr: TakedownRequest, profile: Profile, broker: Broker, law: LawBasis) -> None:
+    """ref vergeben, Betreff/Text erzeugen, Ausgang-Entwurf füllen."""
+    db.add(tr)
+    db.flush()  # id für die Referenz
+    tr.ref = f"req-{tr.id:08x}"
+    tr.subject, tr.request_text = build_request_letter(profile, broker, law, tr.ref)
+    tr.out_subject, tr.out_body = tr.subject, tr.request_text
 
 
 @router.get("/requests", response_class=HTMLResponse)
@@ -134,8 +143,7 @@ def create_request(
             status=RequestStatus.planned,
             law_basis=law,
         )
-        tr.request_text = build_request_text(profile, broker.name, law)
-        db.add(tr)
+        _init_request_letter(db, tr, profile, broker, law)
         db.commit()
     return RedirectResponse(f"/requests/{tr.id}", status_code=303)
 
@@ -171,7 +179,11 @@ def regenerate_text(request_id: int, law_basis: str = Form(default="")):
         except ValueError:
             law = tr.law_basis
         tr.law_basis = law
-        tr.request_text = build_request_text(profile, broker.name, law)
+        tr.subject, tr.request_text = build_request_letter(profile, broker, law, tr.ref)
+        tr.out_subject, tr.out_body = tr.subject, tr.request_text
+        tr.status = RequestStatus.planned
+        tr.sent_at = None
+        tr.escalation_stage = 0
         _append_history(tr, f"Anfragetext neu erzeugt ({law.value})")
         db.commit()
     return RedirectResponse(f"/requests/{request_id}", status_code=303)
@@ -186,21 +198,50 @@ def mark_sent(request_id: int):
             raise HTTPException(400, "Broker ohne E-Mail – Text manuell über Opt-out-Link senden")
         if not smtp_ready():
             raise HTTPException(400, "SMTP nicht konfiguriert (Einstellungen) – Text manuell kopieren")
-        subjects = {
-            LawBasis.gdpr: "Antrag auf Löschung personenbezogener Daten gemäß Art. 17 DSGVO",
-            LawBasis.ccpa: "Deletion Request under CCPA (Cal. Civ. Code § 1798.105)",
-            LawBasis.generic: "Privacy Deletion Request",
-        }
-        subject = subjects.get(tr.law_basis, "Privacy Deletion Request")
+        # Ausgang-Entwurf (Anfrage/Antwort/Mahnung/Final Notice) hat Vorrang.
+        sending_outbox = bool(tr.out_body)
+        subject = tr.out_subject or tr.subject or "Privacy Deletion Request"
+        body = tr.out_body or tr.request_text
         try:
-            result = send_request(broker.email, subject, tr.request_text)
+            result = send_request(broker.email, subject, body)
         except MailError as exc:
             raise HTTPException(400, str(exc))
-        tr.status = RequestStatus.sent
-        tr.sent_at = utcnow()
+        was_status = tr.status
+        tr.out_subject, tr.out_body = "", ""
+        if was_status in (RequestStatus.planned, RequestStatus.wants_id):
+            tr.status = RequestStatus.sent
+            if tr.sent_at is None:
+                tr.sent_at = utcnow()
+        elif was_status == RequestStatus.chased:
+            # Mahnung raus: weiter warten, Stopp-Uhr läuft (next_check_at)
+            tr.status = RequestStatus.sent
+        elif was_status == RequestStatus.final_notice:
+            pass  # Frist läuft über next_check_at weiter
         tr.response_note = result
-        _append_history(tr, f"Per SMTP versendet an {broker.email}")
+        label = "Ausgang versendet" if sending_outbox else "Anfrage versendet"
+        _append_history(tr, f"{label} an {broker.email} ({subject})")
         db.commit()
+    return RedirectResponse(f"/requests/{request_id}", status_code=303)
+
+
+@router.post("/requests/{request_id}/reply")
+def reply_received(request_id: int, reply_text: str = Form(...)):
+    with SessionLocal() as db:
+        tr = _get_request_or_404(db, request_id)
+        profile, broker = _load_refs(db, tr)
+        try:
+            process_reply(db, tr, profile, broker, reply_text)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+    return RedirectResponse(f"/requests/{request_id}", status_code=303)
+
+
+@router.post("/requests/{request_id}/noid")
+def noid_flow(request_id: int):
+    with SessionLocal() as db:
+        tr = _get_request_or_404(db, request_id)
+        profile, broker = _load_refs(db, tr)
+        process_noid(db, tr, profile, broker)
     return RedirectResponse(f"/requests/{request_id}", status_code=303)
 
 
@@ -255,8 +296,7 @@ def bulk_create(
                 status=RequestStatus.planned,
                 law_basis=law,
             )
-            tr.request_text = build_request_text(profile, broker.name, law)
-            db.add(tr)
+            _init_request_letter(db, tr, profile, broker, law)
             created += 1
         db.commit()
     return RedirectResponse("/requests", status_code=303)
@@ -287,7 +327,52 @@ def due_rechecks(request: Request):
     return _templates().TemplateResponse(
         request,
         "rechecks.html",
-        {"rows": rows, "broker_names": broker_names, "now": now},
+        {"rows": rows, "broker_names": broker_names, "now": now, "actions": None},
+    )
+
+
+@router.post("/rechecks/run")
+def run_rechecks(request: Request):
+    """Eskalationslauf: Mahnungen, Final Notices und Aufsichtsbehörden-Routen."""
+    with SessionLocal() as db:
+        actions = run_escalations(db)
+    return _templates().TemplateResponse(
+        request,
+        "rechecks.html",
+        {
+            "rows": [],
+            "broker_names": {},
+            "now": utcnow(),
+            "actions": actions,
+        },
+    )
+
+
+@router.get("/forms", response_class=HTMLResponse)
+def forms_page(request: Request):
+    """Broker, die nur ihr Web-Formular akzeptieren — mit Text zum Pasten."""
+    with SessionLocal() as db:
+        rows = (
+            db.execute(
+                select(TakedownRequest)
+                .where(TakedownRequest.status == RequestStatus.wants_form)
+                .order_by(TakedownRequest.updated_at.desc())
+            )
+            .scalars()
+            .all()
+        )
+        broker_names = {
+            b.id: b.name
+            for b in db.execute(
+                select(Broker.id, Broker.name).where(
+                    Broker.id.in_([r.broker_id for r in rows] or [0])
+                )
+            ).all()
+        }
+    return _templates().TemplateResponse(
+        request,
+        "forms.html",
+        {"rows": rows, "broker_names": broker_names},
     )
 
 

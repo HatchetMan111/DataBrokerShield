@@ -1,0 +1,11 @@
+Upstream: https://github.com/gary23w/f-ck_data_brokers
+Commit: a6969165d7d6f74f5721c898aff57990c079d197
+Vendoriert: 2026-11-27
+Lizenz: MIT
+
+Benutzt werden nur die reinen Teile (classify, LAW_TEXT, REGULATOR, ANSWERS,
+first_letter, reminder_letter, answer_letter, final_notice, MEANING, DEADLINE_DAYS,
+NOTICE_DAYS, SILENCE_DAYS, ID_WALL, form_url).
+Nicht benutzt: fdb-eigener State-Store (state.json) — BrokerShields SQLite ist die
+alleinige Datenquelle. Updates: Datei + learned.json vom Upstream ersetzen,
+dann pytest laufen lassen (tests/test_engine_merge.py prüft die Naht).

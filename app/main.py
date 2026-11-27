@@ -19,7 +19,38 @@ logger = logging.getLogger("brokershield")
 
 
 def ensure_schema() -> None:
+    """create_all + Migration für Bestandsdatenbanken.
+
+    Neue fdb-Engine-Spalten (ref, subject, out_*, escalation_*, reply_*)
+    werden per ALTER TABLE ergänzt; bestehende Anfragen erhalten eine
+    Referenz req-xxxxxxxx, damit Broker-Antworten zuordenbar bleiben.
+    """
     Base.metadata.create_all(bind=engine)
+    if settings.db_is_memory:
+        return
+    from sqlalchemy import text
+
+    wanted = {
+        "ref": "VARCHAR(12) DEFAULT ''",
+        "subject": "VARCHAR(255) DEFAULT ''",
+        "out_subject": "VARCHAR(255) DEFAULT ''",
+        "out_body": "TEXT DEFAULT ''",
+        "escalation_stage": "INTEGER DEFAULT 0",
+        "reply_category": "VARCHAR(32) DEFAULT ''",
+        "reply_kinds": "JSON",
+    }
+    with engine.connect() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(takedown_requests)"))}
+        for name, ddl in wanted.items():
+            if name not in cols:
+                conn.execute(text(f"ALTER TABLE takedown_requests ADD COLUMN {name} {ddl}"))
+        conn.execute(
+            text(
+                "UPDATE takedown_requests SET ref = 'req-' || printf('%08x', id) "
+                "WHERE ref IS NULL OR ref = ''"
+            )
+        )
+        conn.commit()
 
 
 def seed_if_empty() -> int:
@@ -41,6 +72,17 @@ async def lifespan(_: FastAPI):
     inserted = seed_if_empty()
     if inserted:
         logger.info("Seed: %d Broker eingefügt", inserted)
+    if settings.fdb_file:
+        try:
+            from .seed_fdb import import_fdb
+
+            stats = import_fdb(settings.fdb_file)
+            logger.info(
+                "fdb-Import: %d neu, %d ergänzt, %d doppelt",
+                stats["inserted"], stats["updated"], stats["merged"],
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            logger.warning("fdb-Import übersprungen: %s", exc)
     yield
 
 

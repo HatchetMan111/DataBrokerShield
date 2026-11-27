@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Formulare{% endblock %}
+{% block content %}
+<h1>Formulare – Broker, die nur ihr Web-Formular nehmen</h1>
+<p class="hint">Diese Broker beantworten keine E-Mail-Anfragen, sondern verweisen auf ein Formular
+(hinter einem CAPTCHA — ein Unternehmen, das das Netz mit Bots abschöpft, will prüfen, ob du kein Bot
+bist). Füll das Formular von Hand aus: Link öffnen, Text unten kopieren, einfügen, CAPTCHA lösen,
+absenden. Klick danach auf der Anfrage-Seite auf „Antwort auswerten", wenn der Broker antwortet —
+oder „noid", wenn das Formular einen Ausweis verlangt. Nie einen Ausweis hochladen.</p>
+
+{% if rows %}
+<table class="table">
+  <tr><th>Anfrage</th><th>Broker</th><th>Formular</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td><a href="/requests/{{ r.id }}">#{{ r.id }}</a></td>
+    <td>{{ broker_names.get(r.broker_id, '#' ~ r.broker_id) }}</td>
+    <td>
+      {% if r.manual_action_url %}
+      <a href="{{ r.manual_action_url }}" target="_blank" rel="noopener">Formular öffnen</a>
+      {% else %}
+      –
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% for r in rows %}
+<div>
+  <h2>#{{ r.id }} – {{ broker_names.get(r.broker_id, '#' ~ r.broker_id) }}</h2>
+  <textarea class="request-text" rows="10" readonly>{{ r.request_text }}</textarea>
+</div>
+{% endfor %}
+{% else %}
+<p>Keine Anfragen warten auf ein Formular.</p>
+{% endif %}
+{% endblock %}

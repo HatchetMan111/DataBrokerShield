@@ -4,11 +4,20 @@
 
 BrokerShield läuft komplett lokal in einem Proxmox-LXC, ohne Cloud, ohne Account. Es verwaltet:
 
-- **770+ Broker** vorgeladen – Seed aus [eraser](https://github.com/digisamroc/eraser) (MIT) plus kuratierte EU-/DE-Broker (SCHUFA, Boniversum, CRIF, BÜRGEL, DeltaVista, …)
-- **Löschungsanfragen** mit automatisch erzeugten Texten: DSGVO Art. 17, CCPA oder generisch
+- **~2200 Broker** vorgeladen – Seed aus [eraser](https://github.com/digisamroc/eraser) (MIT), kuratierte EU-/DE-Broker (SCHUFA, Boniversum, CRIF, BÜRGEL, DeltaVista, …) **und die Register-Liste der fdb-Engine** (Kalifornien, Oregon, Texas — 1477 Broker, upstream stündlich aktuell)
+- **Löschungsanfragen** mit automatisch erzeugten Texten: DSGVO Art. 17 + Art. 21 (Widerspruch), CCPA oder generisch — **regionabhängig**: deutscher Brief mit vollständigen Identifikatoren für EU-/DE-Broker, englischer fdb-Brief mit Datenminimierung (nur Name, E-Mail, Ort) für US-Broker
 - **Status-Pipeline**: geplant → angefragt → bestätigt → gelöscht → wieder-aufgetaucht
+- **Reply-Engine**: Broker-Antwort in die Detailseite einfügen → fdb-Klassifikation ordnet ein (gelöscht, Ausweis-Forderung, Formular-Verweis, Verweigerung, Bounce, Adresswechsel …), setzt den Status und schreibt die passende Antwort als Ausgang-Entwurf
+- **noid-Flow**: Formular verlangt Ausweis? Nie schicken — der Brief geht schriftlich weiter, ohne E-Mail-Adresse direkt zur Aufsichtsbehörde
+- **Eskalationsleiter**: Frist verstrichen (30/45 Tage je nach Recht) → Mahnung → Final Notice (14 Tage) → Beschwerde bei der Aufsichtsbehörde (7 Tage) — per Button oder täglichem Timer
 - **Wiedervorlagen**: Datenbroker re-scrapen laufend – nach „gelöscht“ erinnert BrokerShield nach N Tagen an den Re-Check
+- **Formulare-Seite**: Broker, die nur ihr Web-Formular akzeptieren, mit Link und Text zum Pasten
 - **Optional**: SMTP-Versand (z. B. Gmail-App-Password) und Ollama-Assistent (extern) zum Formulieren von Briefen
+
+Die Reply-/Eskalations-/Brief-Logik kommt aus der vendorierten Engine
+[gary23w/f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers) (MIT, `app/engine/`,
+Details in `app/engine/VENDORED.txt`). BrokerShields SQLite-Datenbank ist die alleinige
+Datenquelle — fdb's eigener State-Store wird nicht benutzt.
 
 ## Installation (Proxmox VE, Einzeiler auf dem Host)
 
@@ -21,6 +30,7 @@ bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/DataBroke
 Der Installer (Community-Scripts-Stil) erstellt automatisch:
 - unprivilegierten LXC (Debian 13, Standard: 2 vCPU / 2 GB RAM / 8 GB Disk, `onboot: 1`)
 - systemd-Service `brokershield` (bindet `0.0.0.0:8080`, `Restart=always`)
+- fdb-Clone unter `/opt/fdb` + **zwei systemd-Timer**: Broker-Update wöchentlich (`git pull` + Import), Eskalationslauf täglich (`Persistent=true` holt verpasste Läufe nach Reboots nach)
 - SQLite-Datenbank unter `/var/lib/brokershield` (überlebt Updates)
 - prüft selbst: Service aktiv + Web-UI antwortet (HTTP-Check) + finale URL
 
@@ -42,11 +52,25 @@ Alternative: `pct enter <CTID>` → `/etc/brokershield/brokershield.env` → `BR
 
 ## Erste Schritte in der UI
 
-1. **Profil anlegen** (`/profiles/new`): Name, Adresse, E-Mail – dient Brokern zur Identifikation. Bleibt lokal in der SQLite-DB.
-2. **Broker aussuchen** (`/brokers`): filterbar nach Region (eu/us/global) und Name; 13 global + 751 US + 8 kuratierte EU.
-3. **Anfrage erzeugen** (`/requests/new`): Rechtsgrundlage wählen (in DE: DSGVO Art. 17), Text wird automatisch erzeugt.
+1. **Profil anlegen** (`/profiles/new`): Name, Adresse, E-Mail – dient Brokern zur Identifikation. Bleibt lokal in der SQLite-DB. US-Broker erhalten bewusst nur Name, E-Mail und Ort (Datenminimierung); die vollständigen Angaben gehen nur an EU-/DE-Broker, die sie zur Zuordnung brauchen.
+2. **Broker aussuchen** (`/brokers`): filterbar nach Region (eu/us/global) und Name.
+3. **Anfrage erzeugen** (`/requests/new`): Rechtsgrundlage wählen (in DE: DSGVO Art. 17), Text wird automatisch erzeugt. Der Betreff trägt die Referenz (`req-xxxxxxxx`) — Broker-Antworten zitieren sie.
 4. **Versenden**: per SMTP (falls konfiguriert) oder Text kopieren und an die Broker-E-Mail / übers Opt-out-Formular senden.
-5. **Status pflegen** und **Wiedervorlagen** abarbeiten (`/rechecks`): Broker tauchen wieder auf → Status „wieder-aufgetaucht“ und erneut anfragen.
+5. **Antworten verarbeiten**: Broker-Mail in die Detailseite einfügen → „Antwort auswerten“. Die Engine einordnet und legt bei Bedarf Antwort/Mahnung/Final Notice in den Ausgang.
+6. **Eskalation & Wiedervorlage** (`/rechecks`): Eskalationslauf anstoßen oder den täglichen Timer arbeiten lassen.
+7. **Formulare** (`/forms`): Broker ohne E-Mail-Weg mit Formular-Link und Text zum Pasten.
+
+## Kommandozeile (für Timer / Administration)
+
+Im Container (als `brokershield`-User, mit `BROKERSHIELD_DB` gesetzt):
+
+```bash
+# Broker-Liste aktualisieren (macht der wöchentliche Timer automatisch)
+cd /opt/brokershield && ./venv/bin/python -m app.seed_fdb /opt/fdb/brokers.json
+
+# Eskalationsleiter fahren (macht der tägliche Timer automatisch)
+cd /opt/brokershield && ./venv/bin/python -m app.cli escalate
+```
 
 ## Ollama (optional, extern)
 
@@ -71,11 +95,11 @@ BROKERSHIELD_SMTP_USER=du@gmail.com
 BROKERSHIELD_SMTP_PASSWORD=<16-stelliges App-Passwort>
 ```
 
-Ohne SMTP: Anfragetexte einfach aus der Detailseite kopieren. Hinweis: Gmail erlaubt ~500 Mails/Tag – Bulk-Versand besser auf mehrere Tage verteilen (siehe Broker-Detail „manuell“).
+Tipp: eine eigene Zweit-E-Mail-Adresse nur für Broker-Anfragen — deren Antworten landen nicht im echten Postfach. Ohne SMTP: Anfragetexte einfach aus der Detailseite kopieren. Hinweis: Gmail erlaubt ~500 Mails/Tag – Bulk-Versand besser auf mehrere Tage verteilen.
 
 ## Update
 
-Einzeiler erneut auf dem Proxmox-Host ausführen – der Installer erkennt den vorhandenen Container automatisch und installiert den neuesten Stand (Datenbank bleibt erhalten). Oder gezielt:
+Einzeiler erneut auf dem Proxmox-Host ausführen – der Installer erkennt den vorhandenen Container automatisch und installiert den neuesten Stand (Datenbank bleibt erhalten; neue fdb-Engine-Spalten werden beim Start automatisch per ALTER TABLE ergänzt, Bestandsanfragen erhalten rückwirkend Referenzen). Oder gezielt:
 
 ```bash
 ./brokershield.sh --update
@@ -94,6 +118,7 @@ Entfernt den Container inklusive aller Daten (Profile, Anfrage-Historie).
 - **Volles Trace-Log bei Fehlern:** `DEBUG=1 bash -c "$(wget -qLO - …)"` schreibt jede Anweisung mit.
 - Log auf dem Host: `/tmp/brokershield-install-*.log` · Log im Container: `/var/log/brokershield-install.log`
 - `journalctl -u brokershield -n 100` im Container (`pct enter <CTID>`)
+- Timer-Status: `systemctl list-timers | grep brokershield`
 - Bei Installationsfehlern gibt das Script automatisch die komplette Fehlerkette aus: Exit-Code, fehlgeschlagener Befehl, Call-Stack, Service-Status, Ports, Log-Auszüge.
 
 ## Akzeptanztest / Reboot-Verifikation
@@ -134,18 +159,26 @@ $ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.60:8080/healthz
 ## Projektstruktur
 
 ```
-install/brokershield.sh   # Proxmox-Einzeiler-Installer (Host- + Gast-Phase)
+install/brokershield.sh   # Proxmox-Einzeiler-Installer (Host- + Gast-Phase + Timer)
 deploy/brokershield.service  # systemd-Unit (Referenz; Installer schreibt sie selbst)
 app/                      # FastAPI-App (routers, templates, static)
+app/engine/               # vendorierte fdb-Engine (MIT) + learned.json + VENDORED.txt
+app/fdb_common.py         # Brücke: Shield-Objekte ↔ fdb-Dicts, Fristen
+app/templates_mail.py     # Brief-Engine: regionabhängige Anfragen (DE/US)
+app/engine_adapter.py     # Reply-Verarbeitung: classify → Status + Antwort-Entwurf
+app/escalation.py         # Eskalationsleiter: Mahnung → Final Notice → Aufsicht
+app/seed_fdb.py           # Broker-Import aus fdb's brokers.json (Dedupe, Upsert)
+app/cli.py                # CLI für Timer: escalate, update-brokers
 app/data/brokers_seed.json # 764 Broker aus eraser (MIT)
 app/seed.py               # + 8 kuratierte EU-/DE-Broker
-tests/                    # pytest-Testschutz (8 Tests)
+tests/                    # pytest: Bestand + Engine-Merge (26 Tests)
 ```
 
 ## Quellen & Lizenzen
 
 - Broker-Seed: [digisamroc/eraser](https://github.com/digisamroc/eraser) (MIT) – automatische Löschungsanfragen an 750+ Broker
+- Reply-/Brief-/Eskalations-Engine + Register-Liste: [gary23w/f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers) (MIT) – vendoriert unter `app/engine/`; Broker-Liste aus offiziellen Registern (California Privacy Protection Agency, Oregon Division of Financial Regulation, Texas Secretary of State)
 - Konzept-Inspiration: [k7cfo/remove-your-data](https://github.com/k7cfo/remove-your-data) (AGPL) – First-Party-Opt-outs; nicht als Code übernommen (AGPL + „Do not fork“)
 - BrokerShield selbst: MIT
 
-**Keine Rechtsberatung.** Nicht jeder Broker muss reagieren; Fristen variieren (DSGVO: i. d. R. 30 Tage). Datenbroker re-scrapen – regelmäßig erneut prüfen.
+**Keine Rechtsberatung.** Nicht jeder Broker muss reagieren; Fristen variieren (DSGVO: i. d. R. 30 Tage). Datenbroker re-scrapen – regelmäßig erneut prüfen. Die Engine meldet „Broker sagt: gelöscht“, nie „ist gelöscht“ — die Wiedervorlage kontrolliert es.

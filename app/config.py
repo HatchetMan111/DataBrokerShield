@@ -43,6 +43,10 @@ class Settings:
         # Wiedervorlage: nach wie vielen Tagen soll erneut geprüft werden
         self.recheck_days: int = _int_env("BROKERSHIELD_RECHECK_DAYS", 180)
 
+        # fdb-Brokerliste (optional): brokers.json aus dem Clone von
+        # gary23w/f-ck_data_brokers (LXC: /opt/fdb/brokers.json). Leer = aus.
+        self.fdb_file: str = os.getenv("BROKERSHIELD_FDB_FILE", "")
+
         # Persistente Einstellungsdatei der UI (Settings-Speichern).
         # Im Test überEnv überschreibbar.
         self.env_file: str = os.getenv(

@@ -18,6 +18,13 @@ class RequestStatus(str, enum.Enum):
     deleted = "gelöscht"
     resurfaced = "wieder-aufgetaucht"
     blocked = "blockiert"
+    # Reply-/Eskalations-Engine (fdb):
+    wants_id = "verlangt-ausweis"
+    wants_form = "formular-erforderlich"
+    no_record = "keine-daten"
+    chased = "mahnung"
+    final_notice = "final-notice"
+    regulator = "aufsichtsbehörde"
 
 
 class LawBasis(str, enum.Enum):
@@ -80,5 +87,15 @@ class TakedownRequest(Base):
     response_note: Mapped[str] = mapped_column(Text, default="")
     request_text: Mapped[str] = mapped_column(Text, default="")
     history: Mapped[dict | list | None] = mapped_column(JSON, nullable=True)
+    # fdb-Engine: Referenz (req-xxxxxxxx, im Betreff, damit Broker-Antworten
+    # zugeordnet werden können), ursprünglicher Betreff und der laufende
+    # Ausgang-Entwurf (Anfrage/Antwort/Mahnung/Final Notice).
+    ref: Mapped[str] = mapped_column(String(12), default="", index=True)
+    subject: Mapped[str] = mapped_column(String(255), default="")
+    out_subject: Mapped[str] = mapped_column(String(255), default="")
+    out_body: Mapped[str] = mapped_column(Text, default="")
+    escalation_stage: Mapped[int] = mapped_column(Integer, default=0)
+    reply_category: Mapped[str] = mapped_column(String(32), default="")
+    reply_kinds: Mapped[dict | list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

@@ -17,18 +17,56 @@
     <table class="table">
       <tr><th>Profil</th><td>{{ profile.first_name }} {{ profile.last_name }}</td></tr>
       <tr><th>Rechtsgrundlage</th><td>{{ law }}</td></tr>
+      <tr><th>Referenz</th><td><code>{{ tr.ref }}</code></td></tr>
       <tr><th>Gesendet</th><td>{{ tr.sent_at or '–' }}</td></tr>
       <tr><th>Bestätigt</th><td>{{ tr.response_at or '–' }}</td></tr>
       <tr><th>Gelöscht</th><td>{{ tr.deleted_at or '–' }}</td></tr>
       <tr><th>Wiedervorlage</th><td>{{ tr.next_check_at or '–' }}</td></tr>
+      <tr><th>Eskalationsstufe</th><td>{{ tr.escalation_stage or 0 }} (0=keine, 1=Mahnung, 2=Final Notice, 3=Aufsicht)</td></tr>
+      <tr><th>Letzte Einordnung</th><td>{{ tr.reply_category or '–' }}</td></tr>
       <tr><th>Manuelle Aktion</th><td>{{ 'Ja' if tr.confirmation_pending else 'Nein' }} {{ tr.manual_action_url }}</td></tr>
     </table>
+    {% if tr.response_note %}
+    <p class="hint"><strong>Einordnung:</strong> {{ tr.response_note }}</p>
+    {% endif %}
     {% if broker.opt_out_url %}
     <p><a href="{{ broker.opt_out_url }}" target="_blank" rel="noopener">Opt-out-Formular des Brokers öffnen</a></p>
     {% endif %}
   </div>
 
   <div>
+    <h2>Ausgang-Entwurf</h2>
+    <p class="hint">Der Brief, der als nächstes an diesen Broker geht: die Anfrage, oder eine Antwort/Mahnung/Final Notice aus der Reply-Verarbeitung.</p>
+    {% if tr.out_body %}
+    <form method="post" action="/requests/{{ tr.id }}/send" class="inline-form">
+      <button type="submit" {% if not smtp_ready or not broker.email %}disabled title="SMTP oder Broker-E-Mail fehlt"{% endif %}>
+        Ausgang versenden (SMTP)
+      </button>
+      <span class="hint">Betreff: {{ tr.out_subject }}</span>
+    </form>
+    <textarea class="request-text" rows="16" readonly>{{ tr.out_body }}</textarea>
+    {% else %}
+    <p class="hint">Kein Entwurf im Ausgang — alles Versendete ist raus.</p>
+    <form method="post" action="/requests/{{ tr.id }}/send" class="inline-form">
+      <button type="submit" {% if not smtp_ready or not broker.email %}disabled title="SMTP oder Broker-E-Mail fehlt"{% endif %}>
+        Anfragetext erneut senden
+      </button>
+    </form>
+    {% endif %}
+
+    <h2>Antwort verarbeiten</h2>
+    <p class="hint">Broker-Mail hier einfügen (die Mail oder der relevante Teil). Die Engine ordnet die Antwort ein, setzt den Status und schreibt bei Bedarf die passende Antwort.</p>
+    <form method="post" action="/requests/{{ tr.id }}/reply">
+      <textarea name="reply_text" rows="6" placeholder="Text der Broker-Antwort einfügen …" required></textarea>
+      <button type="submit">Antwort auswerten</button>
+    </form>
+    {% if tr.status.value in ('formular-erforderlich', 'verlangt-ausweis') %}
+    <form method="post" action="/requests/{{ tr.id }}/noid" class="inline-form">
+      <button type="submit">Formular verlangt Ausweis — schriftlich weiter (noid)</button>
+    </form>
+    <p class="hint">Nie einen Ausweis schicken. Der Brief erklärt schriftlich, warum nicht; ohne E-Mail-Adresse geht es direkt zur Aufsichtsbehörde.</p>
+    {% endif %}
+
     <h2>Anfragetext</h2>
     <form method="post" action="/requests/{{ tr.id }}/regenerate" class="inline-form">
       <select name="law_basis">
@@ -38,12 +76,7 @@
       </select>
       <button type="submit">Neu generieren</button>
     </form>
-    <form method="post" action="/requests/{{ tr.id }}/send" class="inline-form">
-      <button type="submit" {% if not smtp_ready or not broker.email %}disabled title="SMTP oder Broker-E-Mail fehlt"{% endif %}>
-        Per SMTP versenden
-      </button>
-    </form>
-    <textarea class="request-text" rows="18" readonly>{{ tr.request_text }}</textarea>
+    <textarea class="request-text" rows="14" readonly>{{ tr.request_text }}</textarea>
     <h2>Verlauf</h2>
     <ul class="history">
       {% for h in tr.history or [] %}
