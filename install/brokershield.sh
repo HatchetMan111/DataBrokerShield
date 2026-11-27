@@ -275,6 +275,10 @@ diagnose_start_failure() {
     sleep 1
     [[ "$(ct_status "$CTID")" == "running" ]] && msg_error "→ lxc-start ERFOLGREICH: Container ${CTID} läuft jetzt! Installer erneut ausführen (Update-Modus)."
     grep -iE "error|failed|cannot|denied|no such|not permitted|operation" "$llog" 2>/dev/null | tail -12 || true
+    if grep -q "Exec format error" "$llog" 2>/dev/null; then
+      msg_error "→ 'Exec format error' = Architektur-Mismatch! Host-Arch: $(host_arch), Rootfs-Init falsch kompiliert/wrong template."
+      msg_error "  Fix: pct stop ${CTID} 2>/dev/null; pct destroy ${CTID}; Installer erneut — er wählt jetzt das host-arch-passende Template ($(host_arch))."
+    fi
   fi
   msg_error "Subuid/Subgid (nötig für unprivilegierte CTs): $(grep -hE '^(root|pve)' /etc/subuid /etc/subgid 2>/dev/null | tr '\n' ' ' || echo 'FEHLT → unprivilegierte CTs können nicht starten!')"
   msg_error "Versionen: $(pveversion -v 2>/dev/null | grep -iE '^(kernel|lxc-pve|pve-container)' | tr '\n' '|' || echo 'unbekannt')"
@@ -699,13 +703,32 @@ ensure_capacity() {
   msg_ok "Kapazität ausreichend: $(fmt_gib "$avail_bytes") GB frei ≥ ${VAR_DISK} GB."
 }
 
+host_arch() {  # → amd64 | arm64 | unknown
+  local a
+  a="$(dpkg --print-architecture 2>/dev/null)" && [[ -n "$a" ]] && { printf '%s' "$a"; return 0; }
+  case "$(uname -m)" in
+    x86_64) printf 'amd64' ;;
+    aarch64 | arm64) printf 'arm64' ;;
+    *) printf 'unknown' ;;
+  esac
+}
+
 ensure_debian_template() {
-  local tmpl
-  msg_info "Suche neuestes ${VAR_OS}-${VAR_VERSION}-Standard-Template …"
+  # pveam available listet ALLE Architekturen; ohne Arch-Filter wird ein im
+  # Cache liegendes falsch-arch-Template genutzt → 'Exec format error' beim Start.
+  local tmpl arch
+  arch="$(host_arch)"
+  [[ "$arch" != "unknown" ]] || die "Host-Architektur nicht erkennbar (dpkg --print-architecture / uname -m)."
+  msg_info "Suche neuestes ${VAR_OS}-${VAR_VERSION}-Standard-Template für ${arch} …"
   pveam update >/dev/null 2>&1 || true
-  tmpl="$(pveam available --section system 2>/dev/null | awk '/debian-13-standard/{print $2}' | sort -rV | head -n1)"
-  [[ -n "$tmpl" ]] || die "Kein debian-13-Template gefunden ('pveam available' manuell prüfen)."
+  tmpl="$(pveam available --section system 2>/dev/null | awk '/debian-13-standard/{print $2}' | grep -- "_${arch}.tar.zst$" | sort -rV | head -n1)"
+  [[ -n "$tmpl" ]] || die "Kein debian-13-Template für ${arch} gefunden ('pveam available' manuell prüfen)."
   if ! pveam list local 2>/dev/null | grep -qF "local:vztmpl/${tmpl}"; then
+    if pveam list local 2>/dev/null | grep -Eq "debian-13-standard[_-][0-9][^-]*(amd64|arm64)[.]tar[.]zst$" \
+      && ! pveam list local 2>/dev/null | grep -qF -- "_${arch}.tar.zst"; then
+      msg_warn "Im Cache liegt nur ein debian-13-Template der FALSCHEN Architektur — lade das passende (${arch}) herunter."
+      msg_warn "Aufräumen optional: pveam remove local:vztmpl/<falsches-template>.tar.zst"
+    fi
     msg_info "Lade Template herunter: ${tmpl} …"
     pveam download local "$tmpl"
   else
