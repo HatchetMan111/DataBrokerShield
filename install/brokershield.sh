@@ -242,24 +242,45 @@ check_thin_pool_space() {  # Vorab-Warnung vor pct create
   fi
 }
 
+ct_rootfs_storage() {  # ct_rootfs_storage <ctid> → Storage-Name des Rootfs
+  pct config "$1" 2>/dev/null | awk '/^rootfs:/ {split($2, a, ":"); print a[1]}'
+}
+
 diagnose_start_failure() {
   msg_error "--- Start-Diagnose CT ${CTID} ---"
   msg_error "Status : $(ct_status "$CTID" || echo 'unbekannt')"
+  local store="${STORAGE:-$(ct_rootfs_storage "$CTID")}"
   local info vg pool pct
-  if info="$(thin_pool_info "$STORAGE" 2>/dev/null || true)" && [[ -n "$info" ]]; then
+  if [[ -n "$store" ]] && info="$(thin_pool_info "$store" 2>/dev/null || true)" && [[ -n "$info" ]]; then
     vg="${info%%:*}"
     pool="${info#*:}"; pool="${pool%%:*}"
     pct="${info##*:}"
-    msg_error "Thin-Pool ${vg}/${pool}: ${pct}% real belegt – Überprovisionierung ist die häufigste Spawn-Fehler-Ursache"
+    msg_error "Thin-Pool ${vg}/${pool}: ${pct}% real belegt"
     lvs --noheadings --units g -o lv_name,lv_size,data_percent "${vg}/${pool}" 2>/dev/null | sort -k3 -r | head -12 || true
-    msg_error "→ Platz freimachen: lvs ${vg} zeigt alle Volumes; lvremove für Volumes gelöschter VMs/CTs; pct destroy bei Fehlversuchen."
+    if awk -v p="$pct" 'BEGIN{exit !(p >= 95)}'; then
+      msg_error "→ Thin-Pool fast voll: lvs ${vg}; lvremove für Volumes gelöschter VMs/CTs; oder pct destroy ${CTID} && STORAGE=local Installer erneut."
+    else
+      msg_error "→ Thin-Pool NICHT voll — Ursache liegt woanders, siehe LXC-Debug-Log unten."
+    fi
   fi
   vgs --noheadings --units g 2>/dev/null | head -5 || true
   msg_error "RAM (Host): $(free -m | awk 'NR==2{print $3" MB benutzt, "$7" MB frei"}' 2>/dev/null || echo 'unbekannt')"
-  journalctl --no-pager -n 300 2>/dev/null | grep -iE "lxc.*(spawn|sequence|error|failed)" | tail -8 || true
-  msg_error "Behebungen: 1) Thin-Pool aufräumen → pct start ${CTID}"
-  msg_error "           2) STORAGE=local (Verzeichnis-Storage) und Installer erneut"
-  msg_error "           3) pct config ${CTID} prüfen (RAM/Rootfs), dann pct start ${CTID} von Hand"
+  # Präzise Ursache: eigener LXC-Start mit DEBUG-Log (lxc-start nutzt dieselbe
+  # /var/lib/lxc/<id>/config wie pct; gelingt der Start hier, läuft der CT).
+  local llog="/tmp/${APP_ID}-lxc-${CTID}.log"
+  rm -f "$llog"
+  if command -v lxc-start >/dev/null 2>&1; then
+    msg_error "LXC-Start mit Debug-Log (${llog}) …"
+    lxc-start -n "$CTID" --logfile "$llog" --logpriority DEBUG >/dev/null 2>&1 || true
+    sleep 1
+    [[ "$(ct_status "$CTID")" == "running" ]] && msg_error "→ lxc-start ERFOLGREICH: Container ${CTID} läuft jetzt! Installer erneut ausführen (Update-Modus)."
+    grep -iE "error|failed|cannot|denied|no such|not permitted|operation" "$llog" 2>/dev/null | tail -12 || true
+  fi
+  msg_error "Subuid/Subgid (nötig für unprivilegierte CTs): $(grep -hE '^(root|pve)' /etc/subuid /etc/subgid 2>/dev/null | tr '\n' ' ' || echo 'FEHLT → unprivilegierte CTs können nicht starten!')"
+  msg_error "Versionen: $(pveversion -v 2>/dev/null | grep -iE '^(kernel|lxc-pve|pve-container)' | tr '\n' '|' || echo 'unbekannt')"
+  msg_error "Behebungen: 1) Debug-Log oben lesen (erste echte Fehlerzeile)"
+  msg_error "           2) Versionen abgleichen: apt update && apt full-upgrade (ARM-Port kann hinten sein)"
+  msg_error "           3) STORAGE=local (Verzeichnis-Storage) und Installer erneut"
 }
 
 ensure_ct_running() {  # mit Retries (LVM/FS-Race beim ersten Start) + Diagnose
