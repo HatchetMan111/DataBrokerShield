@@ -204,6 +204,80 @@ require_active_unit() { # require_active_unit <unit>
 }
 
 #==============================
+# HOST-PHASE: Start-Verifikation + Diagnose (LXC-Spawn-Fehler)
+#==============================
+
+ct_status() {  # ct_status <ctid> → running | stopped | ...
+  pct status "$1" 2>/dev/null | awk '{print $2}'
+}
+
+thin_pool_info() {  # thin_pool_info <storage> → "vg:pool:pct" oder leer (nur lvmthin)
+  local storage="$1" cfg="/etc/pve/storage.cfg" vg="" pool="data" pct=""
+  if [[ -r "$cfg" ]]; then
+    vg="$(awk -v s="$storage" '$1=="lvmthin" && $2==s {f=1; next} f && $1=="vg" {print $2; exit} /^$/{f=0}' "$cfg" 2>/dev/null)"
+    pool="$(awk -v s="$storage" '$1=="lvmthin" && $2==s {f=1; next} f && $1=="thinpool" {print $2; exit} /^$/{f=0}' "$cfg" 2>/dev/null)"
+  fi
+  [[ -n "$vg" ]] || return 1
+  pct="$(lvs --noheadings --units g -o data_percent "${vg}/${pool}" 2>/dev/null | tr -d ' ' || true)"
+  [[ -n "$pct" ]] && printf '%s:%s:%s' "$vg" "$pool" "$pct"
+}
+
+check_thin_pool_space() {  # Vorab-Warnung vor pct create
+  local info pct vg pool
+  info="$(thin_pool_info "$STORAGE" 2>/dev/null || true)" || return 0
+  [[ -n "$info" ]] || return 0
+  vg="${info%%:*}"
+  pool="${info#*:}"; pool="${pool%%:*}"
+  pct="${info##*:}"
+  msg_info "Thin-Pool ${vg}/${pool}: ${pct}% real belegt (das ist die echte Auslastung, nicht die dünne Freiraum-Anzeige)."
+  if awk -v p="$pct" 'BEGIN{exit !(p >= 95)}'; then
+    if [[ "${FORCE:-}" == "1" ]]; then
+      msg_warn "FORCE=1 gesetzt – fahre trotz ${pct}% vollem Thin-Pool fort (Start kann scheitern)."
+    else
+      die "Thin-Pool ist zu ${pct}% voll – der Container-Start wird scheitern (Spawn-Fehler). Alte/orphane Volumes löschen (lvs ${vg}; lvremove für Volumes gelöschter VMs/CTs) oder mit STORAGE=local auf ein Verzeichnis-Storage ausweichen. FORCE=1 schaltet diese Prüfung ab."
+    fi
+  fi
+  if awk -v p="$pct" 'BEGIN{exit !(p >= 80)}'; then
+    msg_warn "Thin-Pool zu ${pct}% belegt – wenn der Start scheitert, zuerst Volumes aufräumen."
+  fi
+}
+
+diagnose_start_failure() {
+  msg_error "--- Start-Diagnose CT ${CTID} ---"
+  msg_error "Status : $(ct_status "$CTID" || echo 'unbekannt')"
+  local info vg pool pct
+  if info="$(thin_pool_info "$STORAGE" 2>/dev/null || true)" && [[ -n "$info" ]]; then
+    vg="${info%%:*}"
+    pool="${info#*:}"; pool="${pool%%:*}"
+    pct="${info##*:}"
+    msg_error "Thin-Pool ${vg}/${pool}: ${pct}% real belegt – Überprovisionierung ist die häufigste Spawn-Fehler-Ursache"
+    lvs --noheadings --units g -o lv_name,lv_size,data_percent "${vg}/${pool}" 2>/dev/null | sort -k3 -r | head -12 || true
+    msg_error "→ Platz freimachen: lvs ${vg} zeigt alle Volumes; lvremove für Volumes gelöschter VMs/CTs; pct destroy bei Fehlversuchen."
+  fi
+  vgs --noheadings --units g 2>/dev/null | head -5 || true
+  msg_error "RAM (Host): $(free -m | awk 'NR==2{print $3" MB benutzt, "$7" MB frei"}' 2>/dev/null || echo 'unbekannt')"
+  journalctl --no-pager -n 300 2>/dev/null | grep -iE "lxc.*(spawn|sequence|error|failed)" | tail -8 || true
+  msg_error "Behebungen: 1) Thin-Pool aufräumen → pct start ${CTID}"
+  msg_error "           2) STORAGE=local (Verzeichnis-Storage) und Installer erneut"
+  msg_error "           3) pct config ${CTID} prüfen (RAM/Rootfs), dann pct start ${CTID} von Hand"
+}
+
+ensure_ct_running() {  # mit Retries (LVM/FS-Race beim ersten Start) + Diagnose
+  local attempt
+  for attempt in 1 2 3; do
+    [[ "$(ct_status "$CTID")" == "running" ]] && return 0
+    if pct start "$CTID" >/dev/null 2>&1; then
+      sleep 1
+      [[ "$(ct_status "$CTID")" == "running" ]] && return 0
+    fi
+    msg_warn "Start-Versuch ${attempt} fehlgeschlagen (Status: $(ct_status "$CTID" || echo '?')) – warte 5 s …"
+    sleep 5
+  done
+  diagnose_start_failure
+  die "Container ${CTID} startet nicht (Spawn-Fehler) – Diagnose oben. Häufigste Ursache: überprovisionierter/voller Thin-Pool."
+}
+
+#==============================
 # GAST-PHASE: Installation im LXC (Debian 13)
 #==============================
 APT_UPDATED=0
@@ -666,10 +740,12 @@ create_container() {
     --onboot 1 \
     --tags "community-scripts,${APP_ID}" \
     --description "${APP_NAME} – Datenbroker-Lösch-Dashboard. Web-UI: http://<CT-IP>:${WEB_PORT} · Installer: bash -c \$(wget -qLO - ${SCRIPT_URL})" \
-    "${tz_args[@]+"${tz_args[@]}"}" \
-    --start 1
+    "${tz_args[@]+"${tz_args[@]}"}"
 
   msg_ok "Container erstellt (Konsolen-Passwort einmalig: ${ct_password} – ändern oder 'pct enter ${CTID}' nutzen)."
+  # Expliziter Start mit Verifikation: pct create --start 1 schluckt
+  # Spawn-Fehler (sync_wait/„Failed to spawn") und meldet trotzdem Erfolg.
+  ensure_ct_running
 }
 
 wait_for_ct_ip() {
@@ -788,7 +864,7 @@ host_main() {
  |____/|_| \_\\___/|_| \_\ |_____|_| |_|\____|___|____/|_____|_| \_\
 
   BrokerShield – Proxmox-LXC-Installer (Community-Scripts-Stil)
-  Digitale Souveränität: 770+ Datenbroker im Blick behalten
+  Digitale Souveränität: ~2200 Datenbroker im Blick behalten (eraser + EU-Kuratierung + US-Register)
 BANNER
 
   # Existierenden Container erkennen → idempotent in den Update-Pfad schwenken
@@ -811,10 +887,8 @@ BANNER
   if [[ "$MODE" == "update" ]]; then
     CTID="${CTID:?Keine CT-ID für Update ermittelbar (--ctid angeben)}"
     pct status "$CTID" >/dev/null 2>&1 || die "CT ${CTID} nicht gefunden (pct list)."
-    if [[ "$(pct status "$CTID" | awk '{print $2}')" != "running" ]]; then
-      msg_info "Starte gestoppten Container ${CTID} …"
-      pct start "$CTID"
-    fi
+    msg_info "Stelle lauffähigen Container ${CTID} sicher …"
+    ensure_ct_running
     wait_for_ct_ip
     run_guest_phase
     msg_ok "Update abgeschlossen → http://${CT_IP}:${WEB_PORT}"
@@ -829,6 +903,7 @@ BANNER
     die "CT-ID ${CTID} ist bereits vergeben (pct list)."
   fi
   select_storage
+  check_thin_pool_space
   ensure_debian_template
 
   if [[ "$NET_MODE" == "static" ]]; then
