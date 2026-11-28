@@ -49,6 +49,10 @@ async def save_settings(request: Request):
         "ollama_url": "BROKERSHIELD_OLLAMA_URL",
         "ollama_model": "BROKERSHIELD_OLLAMA_MODEL",
         "openrouter_model": "BROKERSHIELD_OPENROUTER_MODEL",
+        "imap_host": "BROKERSHIELD_IMAP_HOST",
+        "imap_port": "BROKERSHIELD_IMAP_PORT",
+        "imap_user": "BROKERSHIELD_IMAP_USER",
+        "imap_folder": "BROKERSHIELD_IMAP_FOLDER",
         "recheck_days": "BROKERSHIELD_RECHECK_DAYS",
     }
     for field, key in mapping.items():
@@ -67,6 +71,10 @@ async def save_settings(request: Request):
     or_key = str(form.get("openrouter_api_key", "")).strip()
     if or_key:
         env["BROKERSHIELD_OPENROUTER_API_KEY"] = or_key
+
+    imap_pw = str(form.get("imap_password", "")).strip()
+    if imap_pw:
+        env["BROKERSHIELD_IMAP_PASSWORD"] = imap_pw
 
     # Admin-Passwort nur ändern, wenn explizit etwas eingegeben wurde.
     new_admin_pw = str(form.get("admin_password", "")).strip()

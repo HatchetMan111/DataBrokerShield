@@ -21,6 +21,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("escalate", help="Eskalationsleiter fahren (Mahnung/Final Notice/Aufsicht)")
 
+    p_imap = sub.add_parser("imap-poll", help="Broker-Antworten aus der Zweit-E-Mail einlesen")
+    p_imap.add_argument("--limit", type=int, default=None, help="max. Mails pro Lauf (Default: BROKERSHIELD_IMAP_LIMIT)")
+
     args = parser.parse_args(argv)
 
     # Timer können vor/neben den Web-Service laufen — Schema selbst sicherstellen.
@@ -42,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    if args.cmd == "imap-poll":
+        return _run_imap_poll(args.limit)
+
     from .database import SessionLocal
     from .escalation import run_escalations
 
@@ -53,6 +59,23 @@ def main(argv: list[str] | None = None) -> int:
         if a.get("subject"):
             line += f" — {a['subject']}"
         print(line)
+    return 0
+
+
+def _run_imap_poll(limit: int | None) -> int:
+    from .imap_poll import poll_mailbox
+
+    try:
+        stats = poll_mailbox(limit=limit)
+    except RuntimeError as exc:
+        print(f"Fehler: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"IMAP-Poll: {stats['fetched']} gelesen, {stats['processed']} verarbeitet, "
+        f"{stats['unclear']} unclear, {stats['no_ref']} ohne Referenz, "
+        f"{stats['errors']} Fehler"
+        + (f" — {stats['limit']} weitere im Postfach" if stats.get("limit") else "")
+    )
     return 0
 
 

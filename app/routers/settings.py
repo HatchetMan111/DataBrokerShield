@@ -40,6 +40,14 @@ async def settings_page(request: Request, saved: int = 0):
                 "has_key": bool(s.openrouter_api_key),
             },
             "llm_backend": llm.active_backend(),
+            "imap": {
+                "host": s.imap_host,
+                "port": s.imap_port,
+                "user": s.imap_user,
+                "folder": s.imap_folder,
+                "has_password": bool(s.imap_password),
+                "ready": s.imap_ready,
+            },
             "recheck_days": s.recheck_days,
         },
     )

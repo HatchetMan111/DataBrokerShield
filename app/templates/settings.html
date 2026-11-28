@@ -33,6 +33,18 @@
     <p class="hint">Kein LLM aktiv: Assistent und KI-Einordnung sind deaktiviert, der Rest des Dashboards arbeitet normal.</p>
   {% endif %}
 
+  <h2>IMAP-Poll (optional – Broker-Antworten automatisch einlesen)</h2>
+  <label>IMAP-Host<input name="imap_host" value="{{ imap.host }}" placeholder="imap.gmail.com"></label>
+  <label>IMAP-Port<input name="imap_port" value="{{ imap.port }}" type="number"></label>
+  <label>IMAP-User<input name="imap_user" value="{{ imap.user }}" placeholder="zweitadresse@gmail.com"></label>
+  <label>IMAP-Ordner<input name="imap_folder" value="{{ imap.folder }}" placeholder="INBOX"></label>
+  <label>IMAP-App-Password<input name="imap_password" type="password" placeholder="{{ 'gesetzt – leer lassen zum Behalten' if imap.has_password else 'App-Passwort der Zweitadresse' }}"></label>
+  {% if imap.ready %}
+    <p class="hint ok">IMAP aktiv — der Timer (alle 30 min) liest neue Broker-Antworten ein, ordnet sie per Referenz zu (Regex zuerst, KI bei „unclear“) und legt Antwort-Entwürfe in den Ausgang. Versand bleibt dein Klick.</p>
+  {% else %}
+    <p class="hint">Inaktiv. Tipp: Gmail/Outlook verlangen ein App-Passwort (Zwei-Faktor muss an sein). Mails ohne Referenz im Betreff werden ignoriert.</p>
+  {% endif %}
+
   <h2>Wiedervorlage</h2>
   <label>Re-Check nach N Tagen (nach „gelöscht“)<input name="recheck_days" type="number" value="{{ recheck_days }}"></label>
 

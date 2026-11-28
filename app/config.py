@@ -43,6 +43,15 @@ class Settings:
             "BROKERSHIELD_OPENROUTER_BASE", "https://openrouter.ai/api/v1"
         )
 
+        # IMAP-Poll (optional): liest Broker-Antworten aus der Zweit-E-Mail.
+        # Nur Mails mit Referenz (req-xxxxxxxx im Betreff/Text) werden verarbeitet.
+        self.imap_host: str = os.getenv("BROKERSHIELD_IMAP_HOST", "")
+        self.imap_port: int = _int_env("BROKERSHIELD_IMAP_PORT", 993)
+        self.imap_user: str = os.getenv("BROKERSHIELD_IMAP_USER", "")
+        self.imap_password: str = os.getenv("BROKERSHIELD_IMAP_PASSWORD", "")
+        self.imap_folder: str = os.getenv("BROKERSHIELD_IMAP_FOLDER", "INBOX")
+        self.imap_limit: int = _int_env("BROKERSHIELD_IMAP_LIMIT", 50)
+
         # SMTP optional: nur für den direkten Mailversand der Anfragen
         self.smtp_host: str = os.getenv("BROKERSHIELD_SMTP_HOST", "")
         self.smtp_port: int = _int_env("BROKERSHIELD_SMTP_PORT", 587)
@@ -62,6 +71,10 @@ class Settings:
         self.env_file: str = os.getenv(
             "BROKERSHIELD_ENV_FILE", "/etc/brokershield/brokershield.env"
         )
+
+    @property
+    def imap_ready(self) -> bool:
+        return bool(self.imap_host and self.imap_user)
 
     @property
     def db_is_memory(self) -> bool:

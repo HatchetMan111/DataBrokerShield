@@ -12,6 +12,7 @@ BrokerShield läuft komplett lokal in einem Proxmox-LXC, ohne Cloud, ohne Accoun
 - **Eskalationsleiter**: Frist verstrichen (30/45 Tage je nach Recht) → Mahnung → Final Notice (14 Tage) → Beschwerde bei der Aufsichtsbehörde (7 Tage) — per Button oder täglichem Timer
 - **Wiedervorlagen**: Datenbroker re-scrapen laufend – nach „gelöscht“ erinnert BrokerShield nach N Tagen an den Re-Check
 - **Formulare-Seite**: Broker, die nur ihr Web-Formular akzeptieren, mit Link und Text zum Pasten
+- **IMAP-Poll-Timer** (alle 30 min): liest ungelesene Broker-Antworten aus der Zweit-E-Mail, ordnet sie per Referenz zu (Regex zuerst, KI bei „unclear“), setzt Status + Antwort-Entwurf — Versand bleibt dein Klick
 - **Optional**: SMTP-Versand (z. B. Gmail-App-Password) und LLM-Assistent — **OpenRouter** (Cloud, OpenAI-kompatibel) oder Ollama (externer Server): formulate Briefe und ordnet Broker-Antworten per KI ein („KI einordnen“-Button)
 
 Die Reply-/Eskalations-/Brief-Logik kommt aus der vendorierten Engine
@@ -30,7 +31,7 @@ bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/DataBroke
 Der Installer (Community-Scripts-Stil) erstellt automatisch:
 - unprivilegierten LXC (Debian 13, Standard: 2 vCPU / 2 GB RAM / 8 GB Disk, `onboot: 1`)
 - systemd-Service `brokershield` (bindet `0.0.0.0:8080`, `Restart=always`)
-- fdb-Clone unter `/opt/fdb` + **zwei systemd-Timer**: Broker-Update wöchentlich (`git pull` + Import), Eskalationslauf täglich (`Persistent=true` holt verpasste Läufe nach Reboots nach)
+- fdb-Clone unter `/opt/fdb` + **drei systemd-Timer**: Broker-Update wöchentlich (`git pull` + Import), Eskalationslauf täglich, IMAP-Poll alle 30 min (alle `Persistent=true` — verpasste Läufe holen nach Reboots nach)
 - SQLite-Datenbank unter `/var/lib/brokershield` (überlebt Updates)
 - prüft selbst: Service aktiv + Web-UI antwortet (HTTP-Check) + finale URL
 
@@ -59,6 +60,20 @@ Alternative: `pct enter <CTID>` → `/etc/brokershield/brokershield.env` → `BR
 5. **Antworten verarbeiten**: Broker-Mail in die Detailseite einfügen → „Antwort auswerten“. Die Engine einordnet und legt bei Bedarf Antwort/Mahnung/Final Notice in den Ausgang.
 6. **Eskalation & Wiedervorlage** (`/rechecks`): Eskalationslauf anstoßen oder den täglichen Timer arbeiten lassen.
 7. **Formulare** (`/forms`): Broker ohne E-Mail-Weg mit Formular-Link und Text zum Pasten.
+
+## IMAP-Poll (optional — Antworten automatisch einlesen)
+
+Der dritte Timer (alle 30 min, `Persistent=true`) verarbeitet dein Broker-Postfach: ungelesene Mails holen, Referenz `req-xxxxxxxx` im Betreff/Text gegen die Anfragen matchen, einordnen (fdb-Regex zuerst — die KI nur bei „unclear“, wenn ein LLM-Backend aktiv ist), Status setzen, Antwort-Entwurf in den Ausgang. Mails ohne Referenz werden ignoriert und als gelesen markiert; verarbeitete Mail ebenso.
+
+Konfiguration in den Einstellungen (App-Passwort der Zweitadresse; Gmail: `imap.gmail.com`):
+
+```
+BROKERSHIELD_IMAP_HOST=imap.gmail.com
+BROKERSHIELD_IMAP_USER=zweitadresse@gmail.com
+BROKERSHIELD_IMAP_PASSWORD=<App-Passwort>
+```
+
+Manuell: `python -m app.cli imap-poll [--limit 50]`. **Bewusst ohne Autoversand:** Ausgang-Entwürfe gehen nur per Klick raus — falsch eingeordnete Antworten kann man so korrigieren, bevor sie bei einem Broker ankommen.
 
 ## Kommandozeile (für Timer / Administration)
 
@@ -183,6 +198,7 @@ app/escalation.py         # Eskalationsleiter: Mahnung → Final Notice → Aufs
 app/seed_fdb.py           # Broker-Import aus fdb's brokers.json (Dedupe, Upsert)
 app/cli.py                # CLI für Timer: escalate, update-brokers
 app/llm.py                # Einheitlicher LLM-Client: OpenRouter (Cloud) oder Ollama
+app/imap_poll.py          # IMAP-Poll: Antworten einlesen, ref-Match, Regex→KI-Kaskade
 app/data/brokers_seed.json # 764 Broker aus eraser (MIT)
 app/seed.py               # + 8 kuratierte EU-/DE-Broker
 tests/                    # pytest: Bestand + Engine-Merge (26 Tests)

@@ -422,10 +422,42 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+  cat > /etc/systemd/system/${APP_ID}-imap-poll.service <<UNIT
+[Unit]
+Description=BrokerShield – Broker-Antworten via IMAP einlesen
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=${APP_ID}
+Group=${APP_ID}
+WorkingDirectory=/opt/brokershield
+Environment=PYTHONUNBUFFERED=1
+Environment=BROKERSHIELD_DB=/var/lib/brokershield/data/brokershield.db
+EnvironmentFile=-/etc/brokershield/brokershield.env
+ExecStart=/opt/brokershield/venv/bin/python -m app.cli imap-poll
+StandardOutput=journal
+StandardError=journal
+UNIT
+
+  cat > /etc/systemd/system/${APP_ID}-imap-poll.timer <<UNIT
+[Unit]
+Description=BrokerShield – IMAP-Poll alle 30 Minuten
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
   systemctl daemon-reload
   systemctl enable --now ${APP_ID}-fdb-update.timer >/dev/null 2>&1 || true
   systemctl enable --now ${APP_ID}-escalate.timer >/dev/null 2>&1 || true
-  msg_ok "Timer aktiv: fdb-Update wöchentlich, Eskalationslauf täglich (Persistent=true)."
+  systemctl enable --now ${APP_ID}-imap-poll.timer >/dev/null 2>&1 || true
+  msg_ok "Timer aktiv: fdb-Update wöchentlich · Eskalationslauf täglich · IMAP-Poll alle 30 min (Persistent=true)."
 }
 
 create_service_user() {
