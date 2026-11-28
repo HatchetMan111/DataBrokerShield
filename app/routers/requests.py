@@ -407,8 +407,12 @@ def forms_page(request: Request):
 
 @router.get("/assistant", response_class=HTMLResponse)
 def assistant_page(request: Request):
+    s = get_settings()
+    backend = llm.active_backend()
     return _templates().TemplateResponse(
-        request, "assistant.html", {"llm_backend": llm.active_backend()}
+        request, "assistant.html",
+        {"llm_backend": backend,
+         "llm_model": s.openrouter_model if backend == "openrouter" else s.ollama_model},
     )
 
 
@@ -435,5 +439,5 @@ async def assistant_ask(request: Request):
         request,
         "assistant.html",
         {"llm_backend": backend, "answer": answer, "error": error,
-         "prompt": prompt, "model": model},
+         "prompt": prompt, "model": model, "llm_model": model},
     )

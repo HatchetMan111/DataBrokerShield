@@ -1,13 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Assistent{% endblock %}
 {% block content %}
-<h1>Datenschutz-Assistent (Ollama)</h1>
+<h1>Datenschutz-Assistent</h1>
 
 {% if not llm_backend %}
-<p class="hint">Ollama ist nicht konfiguriert. Unter <a href="/settings">Einstellungen</a>
-eine <code>BROKERSHIELD_OLLAMA_URL</code> hinterlegen (z. B. <code>http://192.168.1.50:11434</code>),
-um Briefe formulieren oder Fragen stellen zu können. Der LXC braucht dafür keine GPU/Extra-RAM –
-Ollama läuft extern.</p>
+<p class="hint">Kein LLM konfiguriert. Unter <a href="/settings">Einstellungen</a> aktivieren —
+<strong>OpenRouter (empfohlen, Cloud)</strong>: API-Key von <a href="https://openrouter.ai/keys" rel="noopener">openrouter.ai/keys</a> eintragen
+(entscheidet dann auch die „KI einordnen“-Buttons auf Anfrage-Detailseiten) — oder
+<strong>Ollama (extern)</strong>: <code>BROKERSHIELD_OLLAMA_URL</code> setzen, z. B. <code>http://192.168.1.50:11434</code>.</p>
+{% endif %}
+
+{% if llm_backend == 'openrouter' %}
+<p class="hint ok">Aktiv über <strong>OpenRouter</strong> ({{ llm_model }}) — Einordnung von Broker-Antworten funktioniert automatisch.</p>
+{% elif llm_backend == 'ollama' %}
+<p class="hint ok">Aktiv über <strong>Ollama</strong> ({{ llm_model }}).</p>
 {% endif %}
 
 <form method="post" action="/assistant/ask" class="form">
