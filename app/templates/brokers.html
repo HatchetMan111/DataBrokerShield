@@ -20,7 +20,7 @@
 <form id="bulk-form" method="post" action="/requests/bulk-create">
   <input type="hidden" name="law_basis" value="DSGVO Art. 17" id="bulk-law">
 
-  <table class="table" id="broker-table">
+  <div class="table-wrap"><table class="table" id="broker-table">
     <tr>
       <th style="width:30px"><input type="checkbox" id="check-all" class="bulk-check" title="Alle auswählen"></th>
       <th>Name</th><th>Region</th><th>Kategorie</th><th>Quelle</th><th>E-Mail</th><th>Opt-out</th><th></th>
@@ -39,7 +39,7 @@
       <td><a class="btn btn-sm" href="/requests/new?broker_id={{ b.id }}">Anfrage</a></td>
     </tr>
     {% endfor %}
-  </table>
+  </table></div>
 </form>
 
 <div class="pager">

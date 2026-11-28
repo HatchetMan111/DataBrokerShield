@@ -1,0 +1,30 @@
+{% set CHIP_COLORS = {
+  'geplant': 'gray',
+  'angefragt': 'info',
+  'bestätigt': 'teal',
+  'gelöscht': 'ok',
+  'wieder-aufgetaucht': 'warn',
+  'blockiert': 'danger',
+  'verlangt-ausweis': 'warn',
+  'formular-erforderlich': 'warn',
+  'keine-daten': 'teal',
+  'mahnung': 'warn',
+  'final-notice': 'danger',
+  'aufsichtsbehörde': 'purple'
+} %}
+
+{% macro chip_class(status) -%}{{ CHIP_COLORS.get(status, 'gray') }}{%- endmacro %}
+
+{% macro chip(status) -%}
+<span class="chip chip-{{ CHIP_COLORS.get(status, 'gray') }}"><span class="chip-dot"></span>{{ status }}</span>
+{%- endmacro %}
+
+{% macro pips(stage) -%}
+{% set stage = stage or 0 %}
+<span class="pips">
+  {% for i in range(1, 4) %}
+  <span class="pip {{ 'on' if i <= stage else '' }} {{ 'stage-warn' if stage >= 2 and i <= stage else '' }} {{ 'stage-hot' if stage >= 3 and i <= stage else '' }}"></span>
+  {% endfor %}
+  <span class="pip-label">{{ 'keine Eskalation' if stage == 0 else ('Frist verstrichen – Mahnung' if stage == 1 else ('Final Notice' if stage == 2 else 'Aufsichtsbehörde')) }}</span>
+</span>
+{%- endmacro %}

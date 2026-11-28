@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m %}
 {% block title %}Wiedervorlage{% endblock %}
 {% block content %}
 <h1>Wiedervorlage – Broker prüfen</h1>
@@ -6,20 +7,20 @@
 Öffne die Broker-Suche (People-Sites, Suchmaschinen) und prüfe, ob die Daten wieder auftauchen.</p>
 
 {% if rows %}
-<table class="table">
+<div class="table-wrap"><table class="table">
   <tr><th>Anfrage</th><th>Broker</th><th>Fällig seit</th><th>Status</th><th></th></tr>
   {% for r in rows %}
   <tr>
     <td><a href="/requests/{{ r.id }}">#{{ r.id }}</a></td>
     <td>{{ broker_names.get(r.broker_id, '#' ~ r.broker_id) }}</td>
     <td>{{ r.next_check_at.strftime('%d.%m.%Y') }}</td>
-    <td>{{ r.status.value }}</td>
+    <td>{{ m.chip(r.status.value) }}</td>
     <td>
-      <a class="btn btn-sm" href="/requests/{{ r.id }}">Öffnen &amp; Status setzen</a>
+      <a class="btn btn-sm btn-ghost" href="/requests/{{ r.id }}">Öffnen</a>
     </td>
   </tr>
   {% endfor %}
-</table>
+</table></div>
 {% else %}
 <p>Keine fälligen Wiedervorlagen. 🎉</p>
 {% endif %}
@@ -33,7 +34,7 @@ Es wird nur eskaliert, wenn kein unversandter Entwurf im Ausgang liegt.</p>
 </form>
 {% if actions is not none %}
   {% if actions %}
-  <table class="table">
+  <div class="table-wrap"><table class="table">
     <tr><th>Anfrage</th><th>Broker</th><th>Aktion</th><th>Betreff</th></tr>
     {% for a in actions %}
     <tr>
@@ -43,7 +44,7 @@ Es wird nur eskaliert, wenn kein unversandter Entwurf im Ausgang liegt.</p>
       <td>{{ a.subject or '–' }}</td>
     </tr>
     {% endfor %}
-  </table>
+  </table></div>
   {% else %}
   <p>Keine Eskalationen fällig.</p>
   {% endif %}
