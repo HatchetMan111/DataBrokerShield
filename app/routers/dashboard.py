@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from ..database import SessionLocal
 from ..main import TEMPLATE_DIR
 from ..models import Broker, Profile, RequestStatus, TakedownRequest
-from .. import ollama_client
+from .. import llm, ollama_client
 
 router = APIRouter()
 
@@ -86,5 +86,6 @@ def dashboard(request: Request):
                 for r in recent
             ],
             "ollama_enabled": ollama_client.is_enabled(),
+            "llm_backend": llm.active_backend(),
         },
     )

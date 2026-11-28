@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from .. import ollama_client
+from .. import llm, ollama_client
 from ..config import get_settings
 from ..database import SessionLocal
 from ..models import Broker, Profile, TakedownRequest
@@ -48,12 +48,13 @@ async def save_settings(request: Request):
         "smtp_port": "BROKERSHIELD_SMTP_PORT",
         "ollama_url": "BROKERSHIELD_OLLAMA_URL",
         "ollama_model": "BROKERSHIELD_OLLAMA_MODEL",
+        "openrouter_model": "BROKERSHIELD_OPENROUTER_MODEL",
         "recheck_days": "BROKERSHIELD_RECHECK_DAYS",
     }
     for field, key in mapping.items():
         val = str(form.get(field, "")).strip()
         # Leere Eingabe = Eintrag entfernen (z. B. Ollama deaktivieren);
-        # Passwort bleibt separat: nur setzen, nie per Leerstring löschen.
+        # Passwörter/Keys bleiben separat: nur setzen, nie per Leerstring löschen.
         if val:
             env[key] = val
         else:
@@ -62,6 +63,10 @@ async def save_settings(request: Request):
     pw = str(form.get("smtp_password", "")).strip()
     if pw:
         env["BROKERSHIELD_SMTP_PASSWORD"] = pw
+
+    or_key = str(form.get("openrouter_api_key", "")).strip()
+    if or_key:
+        env["BROKERSHIELD_OPENROUTER_API_KEY"] = or_key
 
     # Admin-Passwort nur ändern, wenn explizit etwas eingegeben wurde.
     new_admin_pw = str(form.get("admin_password", "")).strip()
@@ -111,3 +116,9 @@ def reseed():
 @router.get("/api/ollama/status")
 async def ollama_status():
     return await ollama_client.healthy()
+
+
+@router.get("/api/llm/status")
+async def llm_status():
+    """Einheitlicher LLM-Status (OpenRouter hat Vorrang vor Ollama)."""
+    return await llm.healthy()

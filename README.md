@@ -12,7 +12,7 @@ BrokerShield läuft komplett lokal in einem Proxmox-LXC, ohne Cloud, ohne Accoun
 - **Eskalationsleiter**: Frist verstrichen (30/45 Tage je nach Recht) → Mahnung → Final Notice (14 Tage) → Beschwerde bei der Aufsichtsbehörde (7 Tage) — per Button oder täglichem Timer
 - **Wiedervorlagen**: Datenbroker re-scrapen laufend – nach „gelöscht“ erinnert BrokerShield nach N Tagen an den Re-Check
 - **Formulare-Seite**: Broker, die nur ihr Web-Formular akzeptieren, mit Link und Text zum Pasten
-- **Optional**: SMTP-Versand (z. B. Gmail-App-Password) und Ollama-Assistent (extern) zum Formulieren von Briefen
+- **Optional**: SMTP-Versand (z. B. Gmail-App-Password) und LLM-Assistent — **OpenRouter** (Cloud, OpenAI-kompatibel) oder Ollama (externer Server): formulate Briefe und ordnet Broker-Antworten per KI ein („KI einordnen“-Button)
 
 Die Reply-/Eskalations-/Brief-Logik kommt aus der vendorierten Engine
 [gary23w/f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers) (MIT, `app/engine/`,
@@ -71,6 +71,19 @@ cd /opt/brokershield && ./venv/bin/python -m app.seed_fdb /opt/fdb/brokers.json
 # Eskalationsleiter fahren (macht der tägliche Timer automatisch)
 cd /opt/brokershield && ./venv/bin/python -m app.cli escalate
 ```
+
+## OpenRouter (optional, Cloud-LLM) — oder Ollama
+
+Für den Assistenten (`/assistant`) und die **KI-Einordnung von Broker-Antworten** (Button „KI einordnen" auf der Anfrage-Detailseite). OpenRouter hat Vorrang, wenn ein Key gesetzt ist; ohne LLM arbeitet alles Andere normal weiter.
+
+Key erstellen unter [openrouter.ai/keys](https://openrouter.ai/keys), Guthaben nötig (ab ~$5; die Einordnung kostet pro Antwort Bruchteile eines Cents mit kleinen Modellen). In den Einstellungen eintragen oder per Env:
+
+```
+BROKERSHIELD_OPENROUTER_API_KEY=sk-or-v1-…
+BROKERSHIELD_OPENROUTER_MODEL=openai/gpt-4o-mini     # Default; gut & günstig: anthropic/claude-3.5-haiku, google/gemini-2.0-flash-001
+```
+
+Wie die KI-Einordnung funktioniert: Das LLM wählt per Forced-Choice **eine der fdb-Kategorien** (gelöscht / Ausweis verlangt / Formular / Verweigerung / Empfangsbestätigung / …). Erkennt es eine Kategorie, läuft der Rest durch die normale State-Maschine (Statuswechsel, Antwort-Entwurf im Ausgang, Eskalation) — die KI ist die Vordertür der Maschine, kein Ersatz. Bei „unclear“ gibt es nur eine Begründung, kein Statuswechsel. Status und Entwürfe kannst du immer manuell korrigieren.
 
 ## Ollama (optional, extern)
 
@@ -169,6 +182,7 @@ app/engine_adapter.py     # Reply-Verarbeitung: classify → Status + Antwort-En
 app/escalation.py         # Eskalationsleiter: Mahnung → Final Notice → Aufsicht
 app/seed_fdb.py           # Broker-Import aus fdb's brokers.json (Dedupe, Upsert)
 app/cli.py                # CLI für Timer: escalate, update-brokers
+app/llm.py                # Einheitlicher LLM-Client: OpenRouter (Cloud) oder Ollama
 app/data/brokers_seed.json # 764 Broker aus eraser (MIT)
 app/seed.py               # + 8 kuratierte EU-/DE-Broker
 tests/                    # pytest: Bestand + Engine-Merge (26 Tests)

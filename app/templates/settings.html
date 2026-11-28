@@ -24,6 +24,15 @@
     {% endif %}
   {% endif %}
 
+  <h2>OpenRouter (optional – Cloud-LLM, hat Vorrang vor Ollama)</h2>
+  <label>OpenRouter-API-Key<input name="openrouter_api_key" type="password" autocomplete="off" placeholder="{{ 'gesetzt – leer lassen zum Behalten' if openrouter.has_key else 'sk-or-v1-… (openrouter.ai/keys)' }}"></label>
+  <label>OpenRouter-Modell<input name="openrouter_model" value="{{ openrouter.model }}" placeholder="openai/gpt-4o-mini"></label>
+  {% if llm_backend %}
+    <p class="hint ok">Aktives LLM-Backend: <strong>{{ llm_backend }}</strong> ({{ openrouter.model if llm_backend == 'openrouter' else ollama.model }}) — Assistent + KI-Einordnung von Broker-Antworten aktiv.</p>
+  {% else %}
+    <p class="hint">Kein LLM aktiv: Assistent und KI-Einordnung sind deaktiviert, der Rest des Dashboards arbeitet normal.</p>
+  {% endif %}
+
   <h2>Wiedervorlage</h2>
   <label>Re-Check nach N Tagen (nach „gelöscht“)<input name="recheck_days" type="number" value="{{ recheck_days }}"></label>
 

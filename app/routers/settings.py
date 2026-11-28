@@ -2,7 +2,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import ollama_client
+from .. import llm, ollama_client
 from ..config import get_settings
 from ..main import TEMPLATE_DIR
 
@@ -35,6 +35,11 @@ async def settings_page(request: Request, saved: int = 0):
                 "model": s.ollama_model,
                 "status": ollama_status,
             },
+            "openrouter": {
+                "model": s.openrouter_model,
+                "has_key": bool(s.openrouter_api_key),
+            },
+            "llm_backend": llm.active_backend(),
             "recheck_days": s.recheck_days,
         },
     )

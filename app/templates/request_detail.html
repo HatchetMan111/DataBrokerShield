@@ -59,6 +59,9 @@
     <form method="post" action="/requests/{{ tr.id }}/reply">
       <textarea name="reply_text" rows="6" placeholder="Text der Broker-Antwort einfügen …" required></textarea>
       <button type="submit">Antwort auswerten</button>
+      {% if llm_backend %}
+      <button type="submit" formaction="/requests/{{ tr.id }}/ai-reply">KI einordnen ({{ 'OpenRouter' if llm_backend == 'openrouter' else 'Ollama' }})</button>
+      {% endif %}
     </form>
     {% if tr.status.value in ('formular-erforderlich', 'verlangt-ausweis') %}
     <form method="post" action="/requests/{{ tr.id }}/noid" class="inline-form">

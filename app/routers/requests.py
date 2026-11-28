@@ -5,10 +5,15 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 
-from .. import ollama_client
+from .. import llm, ollama_client
 from ..config import get_settings
 from ..database import SessionLocal
-from ..engine_adapter import append_history, process_noid, process_reply
+from ..engine_adapter import (
+    ai_classify_reply,
+    append_history,
+    process_noid,
+    process_reply,
+)
 from ..escalation import run_escalations
 from ..mailer import MailError, smtp_ready, send_request
 from ..main import TEMPLATE_DIR
@@ -96,6 +101,7 @@ def list_requests(request: Request, status: str = ""):
             "statuses": [s.value for s in RequestStatus],
             "smtp_ready": smtp_ready(),
             "ollama_enabled": ollama_client.is_enabled(),
+            "llm_backend": llm.active_backend(),
         },
     )
 
@@ -165,6 +171,7 @@ def show_request(request: Request, request_id: int):
             "statuses": [s.value for s in RequestStatus],
             "smtp_ready": smtp_ready(),
             "ollama_enabled": ollama_client.is_enabled(),
+            "llm_backend": llm.active_backend(),
         },
     )
 
@@ -233,6 +240,28 @@ def reply_received(request_id: int, reply_text: str = Form(...)):
             process_reply(db, tr, profile, broker, reply_text)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
+    return RedirectResponse(f"/requests/{request_id}", status_code=303)
+
+
+@router.post("/requests/{request_id}/ai-reply")
+async def ai_reply_received(request_id: int, reply_text: str = Form(...)):
+    """KI-Einordnung einer Broker-Antwort (OpenRouter/Ollama): das LLM wählt
+    eine fdb-Kategorie (Forced-Choice), der Rest läuft durch die normale
+    State-Maschine. Bei „unclear" nur Begründung, kein Statuswechsel."""
+    try:
+        kind, reason = await ai_classify_reply(reply_text)
+    except llm.LLMError as exc:
+        raise HTTPException(400, str(exc))
+    with SessionLocal() as db:
+        tr = _get_request_or_404(db, request_id)
+        profile, broker = _load_refs(db, tr)
+        if kind == "unclear":
+            tr.reply_category = "unclear"
+            tr.response_note = "KI-Einordnung unklar: " + (reason or "keine Begründung")
+            append_history(tr, f"KI-Einordnung (unclear): {reason or '—'}")
+            db.commit()
+        else:
+            process_reply(db, tr, profile, broker, reply_text, kind=kind, note_extra=reason)
     return RedirectResponse(f"/requests/{request_id}", status_code=303)
 
 
@@ -379,32 +408,32 @@ def forms_page(request: Request):
 @router.get("/assistant", response_class=HTMLResponse)
 def assistant_page(request: Request):
     return _templates().TemplateResponse(
-        request, "assistant.html", {"ollama_enabled": ollama_client.is_enabled()}
+        request, "assistant.html", {"llm_backend": llm.active_backend()}
     )
 
 
 @router.post("/assistant/ask")
 async def assistant_ask(request: Request):
-    import json as _json
-
     form = await request.form()
     prompt = str(form.get("prompt", "")).strip()
+    backend = llm.active_backend()
     if not prompt:
         return _templates().TemplateResponse(
             request,
             "assistant.html",
-            {"ollama_enabled": ollama_client.is_enabled(), "answer": None,
+            {"llm_backend": backend, "answer": None,
              "error": "Bitte eine Frage eingeben."},
         )
     answer = ""
     error = ""
     try:
-        answer = await ollama_client.chat(prompt, ollama_client.SYSTEM_PROMPT)
-    except ollama_client.OllamaError as exc:
+        answer = await llm.chat(prompt, ollama_client.SYSTEM_PROMPT)
+    except llm.LLMError as exc:
         error = str(exc)
+    model = get_settings().openrouter_model if backend == "openrouter" else get_settings().ollama_model
     return _templates().TemplateResponse(
         request,
         "assistant.html",
-        {"ollama_enabled": ollama_client.is_enabled(), "answer": answer, "error": error,
-         "prompt": prompt, "model": get_settings().ollama_model},
+        {"llm_backend": backend, "answer": answer, "error": error,
+         "prompt": prompt, "model": model},
     )

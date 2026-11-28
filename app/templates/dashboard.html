@@ -40,7 +40,7 @@
 <p>Noch keine Anfragen. <a href="/requests/new">Erste Anfrage anlegen</a>.</p>
 {% endif %}
 
-{% if not ollama_enabled %}
-<p class="hint">Hinweis: Ollama-Assistent nicht konfiguriert – optional unter <a href="/settings">Einstellungen</a> aktivierbar.</p>
+{% if not llm_backend %}
+<p class="hint">Hinweis: KI-Assistent nicht konfiguriert (OpenRouter-API-Key oder Ollama-URL) – optional unter <a href="/settings">Einstellungen</a> aktivierbar.</p>
 {% endif %}
 {% endblock %}

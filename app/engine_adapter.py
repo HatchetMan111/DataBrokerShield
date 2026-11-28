@@ -35,13 +35,23 @@ def _email_matches_domain(candidate: str, broker: Broker) -> bool:
 
 
 def process_reply(
-    db, tr: TakedownRequest, profile: Profile, broker: Broker, text: str
+    db,
+    tr: TakedownRequest,
+    profile: Profile,
+    broker: Broker,
+    text: str,
+    kind: str | None = None,
+    note_extra: str = "",
 ) -> dict:
-    """Verarbeitet eine eingefügte Broker-Antwort und setzt Status + Entwurf."""
+    """Verarbeitet eine eingefügte Broker-Antwort und setzt Status + Entwurf.
+
+    kind: Override der Klassifikation (z. B. aus der KI-Einordnung) — None =
+    Regex-Klassifikation der fdb-Engine. note_extra: Zusatzvermerk (z. B.
+    KI-Begründung) in Verlauf und Einordnung."""
     if not str(text).strip():
         raise ValueError("Die Antwort ist leer — bitte den Text des Brokers einfügen.")
 
-    kind = fdb.classify(text)
+    kind = kind or fdb.classify(text)
     meaning = fdb.MEANING.get(kind, kind)
     result = {"kind": kind, "meaning": meaning, "draft": False}
     tr.reply_category = kind
@@ -170,10 +180,68 @@ def process_reply(
 
     # unclear: nur einordnen, nichts automatisieren.
 
+    if note_extra:
+        meaning = f"{meaning} (KI: {note_extra})"
     tr.response_note = meaning
     append_history(tr, f"Antwort verarbeitet ({kind}): {meaning}")
     db.commit()
     return result
+
+
+# ------------------------------------------------------------- KI-Einordnung
+
+_AI_SYSTEM = (
+    "You triage replies from data brokers for a privacy-request tool. "
+    "Answer ONLY with a JSON object, no other text."
+)
+
+
+def _extract_json(raw: str) -> dict:
+    """Zieht das erste flache JSON-Objekt aus einer LLM-Antwort (robust gegen
+    Erklärtext/Markdown-Codeblöcke um das JSON herum)."""
+    import json as _json
+    import re as _re
+
+    match = _re.search(r"\{[^{}]*\}", str(raw), _re.S)
+    if not match:
+        return {}
+    try:
+        data = _json.loads(match.group(0))
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def ai_classify_reply(text: str) -> tuple[str, str]:
+    """Ordnet eine Broker-Antwort per LLM in die fdb-Kategorien ein.
+
+    Forced-Choice über die Original-Kategorien der fdb-Engine — die KI ist
+    die Vordertür der bestehenden State-Maschine, kein Ersatz: erkannte
+    Kategorien laufen weiter durch process_reply (Status, Entwurf, Eskalation).
+    Liefert (kind, kurze Begründung)."""
+    from . import llm
+
+    if not llm.active_backend():
+        raise llm.LLMError(
+            "Kein LLM-Backend konfiguriert. UI: Einstellungen → OpenRouter-API-Key "
+            "oder Ollama-URL setzen."
+        )
+    definitions = "\n".join(f"- {k}: {v}" for k, v in fdb.MEANING.items())
+    prompt = (
+        "Classify the following reply from a data broker into exactly ONE of "
+        "these categories:\n"
+        f"{definitions}\n\n"
+        'Return ONLY JSON like {"kind": "<category>", "reason": "<one short sentence>"}. '
+        "The reason must be in German.\n\n"
+        f"Reply text:\n\"\"\"\n{text.strip()[:4000]}\n\"\"\""
+    )
+    raw = await llm.chat(prompt, _AI_SYSTEM)
+    data = _extract_json(raw)
+    kind = str(data.get("kind", "unclear")).strip().lower()
+    if kind not in fdb.MEANING:
+        kind = "unclear"
+    reason = str(data.get("reason", "")).strip()[:400]
+    return kind, reason
 
 
 def process_noid(db, tr: TakedownRequest, profile: Profile, broker: Broker) -> str:

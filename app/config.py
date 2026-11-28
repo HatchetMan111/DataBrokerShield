@@ -33,6 +33,16 @@ class Settings:
             "BROKERSHIELD_OLLAMA_MODEL", "llama3.1:8b"
         )
 
+        # OpenRouter optional (Cloud-LLM, OpenAI-kompatibel): leer = deaktiviert.
+        # Priorität: OpenRouter-Key vorhanden → OpenRouter, sonst Ollama-URL.
+        self.openrouter_api_key: str = os.getenv("BROKERSHIELD_OPENROUTER_API_KEY", "")
+        self.openrouter_model: str = os.getenv(
+            "BROKERSHIELD_OPENROUTER_MODEL", "openai/gpt-4o-mini"
+        )
+        self.openrouter_base: str = os.getenv(
+            "BROKERSHIELD_OPENROUTER_BASE", "https://openrouter.ai/api/v1"
+        )
+
         # SMTP optional: nur für den direkten Mailversand der Anfragen
         self.smtp_host: str = os.getenv("BROKERSHIELD_SMTP_HOST", "")
         self.smtp_port: int = _int_env("BROKERSHIELD_SMTP_PORT", 587)
