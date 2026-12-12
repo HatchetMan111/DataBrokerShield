@@ -63,6 +63,13 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_imap_poll(limit: int | None) -> int:
+    from .config import get_settings
+
+    if not get_settings().imap_ready:
+        # Normalzustand ohne IMAP-Setup — kein Fehler, sonst Failed-Unit alle 30 min.
+        print("IMAP-Poll übersprungen: nicht konfiguriert (Einstellungen → IMAP-Host/User setzen).")
+        return 0
+
     from .imap_poll import poll_mailbox
 
     try:

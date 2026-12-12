@@ -17,15 +17,15 @@
     </form>
     <p>{{ m.chip(tr.status.value) }}</p>
     <table class="table detail-table">
-      <tr><th>Profil</th><td>{{ profile.first_name }} {{ profile.last_name }}</td></tr>
-      <tr><th>Rechtsgrundlage</th><td>{{ law }}</td></tr>
-      <tr><th>Referenz</th><td><span class="ref-code">{{ tr.ref }}</span></td></tr>
-      <tr><th>Gesendet</th><td>{{ tr.sent_at.strftime('%d.%m.%Y %H:%M') if tr.sent_at else '–' }}</td></tr>
-      <tr><th>Bestätigt</th><td>{{ tr.response_at.strftime('%d.%m.%Y %H:%M') if tr.response_at else '–' }}</td></tr>
-      <tr><th>Gelöscht</th><td>{{ tr.deleted_at.strftime('%d.%m.%Y %H:%M') if tr.deleted_at else '–' }}</td></tr>
-      <tr><th>Wiedervorlage</th><td>{{ tr.next_check_at.strftime('%d.%m.%Y') if tr.next_check_at else '–' }}</td></tr>
-      <tr><th>Letzte Einordnung</th><td>{{ tr.reply_category or '–' }}</td></tr>
-      <tr><th>Manuelle Aktion</th><td>{{ 'Ja' if tr.confirmation_pending else 'Nein' }} {% if tr.manual_action_url %}· {{ tr.manual_action_url }}{% endif %}</td></tr>
+      <tr><th scope="row">Profil</th><td>{{ profile.first_name }} {{ profile.last_name }}</td></tr>
+      <tr><th scope="row">Rechtsgrundlage</th><td>{{ law }}</td></tr>
+      <tr><th scope="row">Referenz</th><td><span class="ref-code">{{ tr.ref }}</span></td></tr>
+      <tr><th scope="row">Gesendet</th><td>{{ tr.sent_at.strftime('%d.%m.%Y %H:%M') if tr.sent_at else '–' }}</td></tr>
+      <tr><th scope="row">Bestätigt</th><td>{{ tr.response_at.strftime('%d.%m.%Y %H:%M') if tr.response_at else '–' }}</td></tr>
+      <tr><th scope="row">Gelöscht</th><td>{{ tr.deleted_at.strftime('%d.%m.%Y %H:%M') if tr.deleted_at else '–' }}</td></tr>
+      <tr><th scope="row">Wiedervorlage</th><td>{{ tr.next_check_at.strftime('%d.%m.%Y') if tr.next_check_at else '–' }}</td></tr>
+      <tr><th scope="row">Letzte Einordnung</th><td>{{ tr.reply_category or '–' }}</td></tr>
+      <tr><th scope="row">Manuelle Aktion</th><td>{{ 'Ja' if tr.confirmation_pending else 'Nein' }} {% if tr.manual_action_url %}· {{ tr.manual_action_url }}{% endif %}</td></tr>
     </table>
 
     <h2>Eskalation</h2>

@@ -16,12 +16,14 @@
 
 <h2>Status-Verteilung</h2>
 {% set total = status_rows | map(attribute='count') | sum %}
+{% if total %}
 <div class="table-wrap"><table class="table compact">
-  <tr><th style="width:15em">Status</th><th>Anteil</th><th style="width:5em">Anzahl</th></tr>
+  <tr><th scope="col" style="width:15em">Status</th><th scope="col">Anteil</th><th scope="col" style="width:5em">Anzahl</th></tr>
   {% for row in status_rows %}
-  {% set pct = ((row.count / total * 100) | round(1)) if total else 0 %}
+  {% if row.count %}
+  {% set pct = (row.count / total * 100) | round(1) %}
   <tr>
-    <td><a href="/requests?status={{ row.status.value }}" style="text-decoration:none">{{ m.chip(row.status.value) }}</a></td>
+    <td><a href="/requests?status={{ row.status.value | urlencode }}" style="text-decoration:none">{{ m.chip(row.status.value) }}</a></td>
     <td>
       <div class="bar-row">
         <div class="bar-track"><div class="bar-fill chip-{{ m.chip_class(row.status.value) }}" style="width: {{ pct }}%"></div></div>
@@ -29,18 +31,22 @@
     </td>
     <td class="num">{{ row.count }}</td>
   </tr>
+  {% endif %}
   {% endfor %}
 </table></div>
+{% else %}
+<p class="hint">Noch keine Anfragen — die Verteilung erscheint hier, sobald die erste Anfrage angelegt ist. <a href="/requests/new">Erste Anfrage anlegen</a>.</p>
+{% endif %}
 
 <h2>Letzte Aktivität</h2>
 {% if recent %}
 <table class="table">
-  <tr><th>Anfrage</th><th>Broker</th><th>Status</th><th>Aktualisiert</th></tr>
+  <tr><th scope="col">Anfrage</th><th scope="col">Broker</th><th scope="col">Status</th><th scope="col">Aktualisiert</th></tr>
   {% for r in recent %}
   <tr>
     <td><a href="/requests/{{ r.id }}">#{{ r.id }}</a></td>
     <td>{{ r.broker }}</td>
-    <td>{{ m.chip(r.status.value) }}</td>
+    <td>{{ m.chip(r.status) }}</td>
     <td>{{ r.updated.strftime('%d.%m.%Y %H:%M') if r.updated else '–' }}</td>
   </tr>
   {% endfor %}

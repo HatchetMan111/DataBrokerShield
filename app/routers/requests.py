@@ -3,11 +3,12 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .. import llm, ollama_client
 from ..config import get_settings
 from ..database import SessionLocal
+from ..engine import NOTICE_DAYS, SILENCE_DAYS
 from ..engine_adapter import (
     ai_classify_reply,
     append_history,
@@ -62,9 +63,13 @@ def _init_request_letter(db, tr: TakedownRequest, profile: Profile, broker: Brok
     tr.out_subject, tr.out_body = tr.subject, tr.request_text
 
 
+PAGE_SIZE = 50
+
+
 @router.get("/requests", response_class=HTMLResponse)
-def list_requests(request: Request, status: str = ""):
+def list_requests(request: Request, status: str = "", page: int = 1):
     stmt = select(TakedownRequest).order_by(TakedownRequest.updated_at.desc())
+    count_stmt = select(func.count()).select_from(TakedownRequest)
     if status:
         try:
             wanted = RequestStatus(status)
@@ -72,8 +77,14 @@ def list_requests(request: Request, status: str = ""):
             wanted = None
         if wanted:
             stmt = stmt.where(TakedownRequest.status == wanted)
+            count_stmt = count_stmt.where(TakedownRequest.status == wanted)
     with SessionLocal() as db:
-        rows = db.execute(stmt).scalars().all()
+        total = db.execute(count_stmt).scalar() or 0
+        total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        page = min(max(1, page), total_pages)
+        rows = db.execute(
+            stmt.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+        ).scalars().all()
         broker_names = {
             b.id: b.name
             for b in db.execute(
@@ -98,6 +109,10 @@ def list_requests(request: Request, status: str = ""):
             "broker_names": broker_names,
             "profile_names": profile_names,
             "status_filter": status,
+            "page": page,
+            "page_size": PAGE_SIZE,
+            "total": total,
+            "total_pages": total_pages,
             "statuses": [s.value for s in RequestStatus],
             "smtp_ready": smtp_ready(),
             "ollama_enabled": ollama_client.is_enabled(),
@@ -215,15 +230,19 @@ def mark_sent(request_id: int):
             raise HTTPException(400, str(exc))
         was_status = tr.status
         tr.out_subject, tr.out_body = "", ""
-        if was_status in (RequestStatus.planned, RequestStatus.wants_id):
+        now = utcnow()
+        if was_status in (RequestStatus.planned, RequestStatus.wants_id, RequestStatus.wants_form):
+            # Anfrage / ID-Verweigerung / Formular-Antwort raus → wieder „angefragt"
             tr.status = RequestStatus.sent
             if tr.sent_at is None:
-                tr.sent_at = utcnow()
+                tr.sent_at = now
         elif was_status == RequestStatus.chased:
-            # Mahnung raus: weiter warten, Stopp-Uhr läuft (next_check_at)
+            # Mahnung raus → Stopp-Uhr läuft ab JETZT (Versandzeitpunkt, nicht Entwurf)
             tr.status = RequestStatus.sent
+            tr.next_check_at = now + timedelta(days=SILENCE_DAYS)
         elif was_status == RequestStatus.final_notice:
-            pass  # Frist läuft über next_check_at weiter
+            # Final Notice raus → 7-Tage-Frist ab Versandzeitpunkt
+            tr.next_check_at = now + timedelta(days=NOTICE_DAYS)
         tr.response_note = result
         label = "Ausgang versendet" if sending_outbox else "Anfrage versendet"
         _append_history(tr, f"{label} an {broker.email} ({subject})")
@@ -331,28 +350,33 @@ def bulk_create(
     return RedirectResponse("/requests", status_code=303)
 
 
+def _due_rows(db, now):
+    rows = (
+        db.execute(
+            select(TakedownRequest)
+            .where(TakedownRequest.next_check_at.is_not(None))
+            .where(TakedownRequest.next_check_at <= now)
+            .order_by(TakedownRequest.next_check_at)
+        )
+        .scalars()
+        .all()
+    )
+    broker_names = {
+        b.id: b.name
+        for b in db.execute(
+            select(Broker.id, Broker.name).where(
+                Broker.id.in_([r.broker_id for r in rows] or [0])
+            )
+        ).all()
+    }
+    return rows, broker_names
+
+
 @router.get("/rechecks", response_class=HTMLResponse)
 def due_rechecks(request: Request):
     now = utcnow()
     with SessionLocal() as db:
-        rows = (
-            db.execute(
-                select(TakedownRequest)
-                .where(TakedownRequest.next_check_at.is_not(None))
-                .where(TakedownRequest.next_check_at <= now)
-                .order_by(TakedownRequest.next_check_at)
-            )
-            .scalars()
-            .all()
-        )
-        broker_names = {
-            b.id: b.name
-            for b in db.execute(
-                select(Broker.id, Broker.name).where(
-                    Broker.id.in_([r.broker_id for r in rows] or [0])
-                )
-            ).all()
-        }
+        rows, broker_names = _due_rows(db, now)
     return _templates().TemplateResponse(
         request,
         "rechecks.html",
@@ -365,13 +389,15 @@ def run_rechecks(request: Request):
     """Eskalationslauf: Mahnungen, Final Notices und Aufsichtsbehörden-Routen."""
     with SessionLocal() as db:
         actions = run_escalations(db)
+        now = utcnow()
+        rows, broker_names = _due_rows(db, now)
     return _templates().TemplateResponse(
         request,
         "rechecks.html",
         {
-            "rows": [],
-            "broker_names": {},
-            "now": utcnow(),
+            "rows": rows,
+            "broker_names": broker_names,
+            "now": now,
             "actions": actions,
         },
     )
@@ -422,10 +448,12 @@ async def assistant_ask(request: Request):
     prompt = str(form.get("prompt", "")).strip()
     backend = llm.active_backend()
     if not prompt:
+        s = get_settings()
         return _templates().TemplateResponse(
             request,
             "assistant.html",
             {"llm_backend": backend, "answer": None,
+             "llm_model": s.openrouter_model if backend == "openrouter" else s.ollama_model,
              "error": "Bitte eine Frage eingeben."},
         )
     answer = ""

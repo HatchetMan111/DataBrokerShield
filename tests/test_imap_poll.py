@@ -257,10 +257,13 @@ def test_poll_fetch_error_counts_not_marked(client, profile_id, monkeypatch):
 
 # ---------------------------------------------------------------- CLI-Verdichtung
 
-def test_cli_imap_poll_missing_config(tmp_path, monkeypatch):
+def test_cli_imap_poll_missing_config_is_skip(tmp_path, monkeypatch, capsys):
+    # Nicht konfiguriert = ruhiges Überspringen (Exit 0), sonst Failed-Unit alle 30 min.
     monkeypatch.setenv("BROKERSHIELD_DB", str(tmp_path / "cli.db"))
     monkeypatch.delenv("BROKERSHIELD_IMAP_HOST", raising=False)
+    monkeypatch.delenv("BROKERSHIELD_IMAP_USER", raising=False)
     get_settings.cache_clear()
     from app.cli import main
 
-    assert main(["imap-poll"]) == 1
+    assert main(["imap-poll"]) == 0
+    assert "übersprungen" in capsys.readouterr().out

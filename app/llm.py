@@ -73,7 +73,9 @@ async def _chat_openrouter(prompt: str, system: str) -> str:
         data = resp.json()
         return (data["choices"][0]["message"]["content"] or "").strip()
     except (KeyError, IndexError, ValueError) as exc:
-        raise LLMError(f"OpenRouter-Antwort unerwartet: {str(data)[:300]}") from exc
+        raise LLMError(
+            f"OpenRouter-Antwort unerwartet (HTTP {resp.status_code}): {resp.text[:300]}"
+        ) from exc
 
 
 async def healthy() -> dict[str, Any]:

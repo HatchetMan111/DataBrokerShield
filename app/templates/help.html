@@ -38,7 +38,7 @@
     <div>
       <h3>Broker aussuchen</h3>
       <p>
-        Unter <a href="/brokers">Broker</a> findest du 770+ Datenbroker (US, EU, global).
+        Unter <a href="/brokers">Broker</a> findest du ~2.200 Datenbroker (US, EU, global).
         Du kannst nach Name, Region oder Kategorie filtern. Jeder Broker hat
         Kontakt-E-Mail und einen Opt-out-Link, sofern verfügbar.
       </p>
@@ -110,16 +110,29 @@
 </div>
 
 <div class="help-section">
-  <h2>Ollama-Assistent (optional)</h2>
+  <h2>KI-Assistent (optional)</h2>
   <p>
-    Falls du einen lokalen Ollama-Server betreibst, kannst du unter
-    <a href="/settings">Einstellungen</a> die URL eintragen (z.B.
+    Unter <a href="/settings">Einstellungen</a> kannst du ein LLM aktivieren —
+    <strong>OpenRouter</strong> (Cloud, empfohlen): API-Key von
+    <a href="https://openrouter.ai/keys" rel="noopener">openrouter.ai/keys</a> eintragen
+    (Guthaben nötig) — oder <strong>Ollama</strong> (externer Server, z. B.
     <code>http://192.168.1.50:11434</code>). Der
     <a href="/assistant">Assistent</a> hilft dann beim Formulieren
     von Nachfass-Erinnerungen, DSGVO-Anfragen oder allgemeinen
-    Datenschutz-Fragen. Der LXC braucht dafür keine GPU – Ollama
-    läuft extern.
+    Datenschutz-Fragen. Das LLM ordnet außerdem Broker-Antworten auf der
+    Anfrage-Detailseite ein („KI einordnen“) — der LXC braucht dafür keine GPU.
   </p>
+</div>
+
+<div class="help-section">
+  <h2>Automatische Timer</h2>
+  <p>Drei systemd-Timer arbeiten im Hintergrund (alle <code>Persistent=true</code> — verpasste Läufe holen nach Reboots nach):</p>
+  <ul>
+    <li><strong>Broker-Update</strong> (wöchentlich): neue Datenbroker aus den offiziellen US-Registern laden</li>
+    <li><strong>Eskalationslauf</strong> (täglich): Mahnung → Final Notice → Aufsichtsbehörde vorbereiten, sobald Fristen verstrichen sind</li>
+    <li><strong>IMAP-Poll</strong> (alle 30 min): ungelesene Broker-Antworten aus der Zweit-E-Mail einlesen und per Referenz zuordnen (Regex zuerst, KI bei „unclear“)</li>
+  </ul>
+  <p><strong>Wichtig:</strong> Die Timer bereiten nur vor — versendet wird nichts ohne deinen Klick in der Web-UI.</p>
 </div>
 
 <div class="help-section">

@@ -21,7 +21,7 @@ tragen immer Text (nie Farbe allein).
 | `--surface-3` | `#1d2631` | Hover, aktive Zustände |
 | `--text` | `#e6edf3` | Primärtext |
 | `--muted` | `#8b98a9` | Sekundärtext, Labels |
-| `--faint` | `#5c6878` | Platzhalter, Dates |
+| `--faint` | `#75859c` | Platzhalter, Dates (≥4.5:1 auf allen Flächen) |
 | `--border` | `#232d38` | Standardgrenzen |
 | `--border-strong` | `#2f3b49` | Grenzen bei Hover/Fokus |
 | `--accent` | `#a3e635` | Lime: Marke, Primary-Button, aktive Nav, Fortschritt |

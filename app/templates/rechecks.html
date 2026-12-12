@@ -8,7 +8,7 @@
 
 {% if rows %}
 <div class="table-wrap"><table class="table">
-  <tr><th>Anfrage</th><th>Broker</th><th>Fällig seit</th><th>Status</th><th></th></tr>
+  <tr><th scope="col">Anfrage</th><th scope="col">Broker</th><th scope="col">Fällig seit</th><th scope="col">Status</th><th scope="col"></th></tr>
   {% for r in rows %}
   <tr>
     <td><a href="/requests/{{ r.id }}">#{{ r.id }}</a></td>
@@ -35,7 +35,7 @@ Es wird nur eskaliert, wenn kein unversandter Entwurf im Ausgang liegt.</p>
 {% if actions is not none %}
   {% if actions %}
   <div class="table-wrap"><table class="table">
-    <tr><th>Anfrage</th><th>Broker</th><th>Aktion</th><th>Betreff</th></tr>
+    <tr><th scope="col">Anfrage</th><th scope="col">Broker</th><th scope="col">Aktion</th><th scope="col">Betreff</th></tr>
     {% for a in actions %}
     <tr>
       <td><a href="/requests/{{ a.id }}">#{{ a.id }}</a></td>

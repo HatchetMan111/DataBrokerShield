@@ -16,7 +16,7 @@
 
 {% if rows %}
 <div class="table-wrap"><table class="table">
-  <tr><th>ID</th><th>Broker</th><th>Profil</th><th>Status</th><th>Rechtsgrundlage</th><th>Gesendet</th><th>Wiedervorlage</th><th></th></tr>
+  <tr><th scope="col">ID</th><th scope="col">Broker</th><th scope="col">Profil</th><th scope="col">Status</th><th scope="col">Rechtsgrundlage</th><th scope="col">Gesendet</th><th scope="col">Wiedervorlage</th><th scope="col"></th></tr>
   {% for r in rows %}
   <tr>
     <td><a href="/requests/{{ r.id }}">#{{ r.id }}</a></td>
@@ -30,6 +30,13 @@
   </tr>
   {% endfor %}
 </table></div>
+{% if total_pages and total_pages > 1 %}
+<div class="pager">
+  {% if page > 1 %}<a href="/requests?status={{ status_filter | urlencode }}&amp;page={{ page - 1 }}">&larr; zurück</a>{% endif %}
+  <span>Seite {{ page }} von {{ total_pages }} ({{ total }} Anfragen)</span>
+  {% if page < total_pages %}<a href="/requests?status={{ status_filter | urlencode }}&amp;page={{ page + 1 }}">weiter &rarr;</a>{% endif %}
+</div>
+{% endif %}
 {% else %}
 <p>Noch keine Anfragen. <a href="/requests/new">Erste Anfrage anlegen</a>.</p>
 {% endif %}

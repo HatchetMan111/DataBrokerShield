@@ -8,6 +8,8 @@ fdb's eigener State-Store (state.json) wird nicht benutzt.
 
 from __future__ import annotations
 
+from datetime import timezone
+
 from . import engine as fdb
 from .models import Broker, LawBasis, Profile, TakedownRequest, utcnow
 
@@ -54,12 +56,22 @@ def to_fdb_broker(broker: Broker) -> dict:
     }
 
 
+def _epoch(dt) -> float:
+    """Epoch-Sekunden; naive Datetimes (SQLite liefert so zurück) als UTC
+    lesen statt als lokale Zeit — sonst verschiebt .timestamp() die Frist."""
+    if dt is None:
+        return utcnow().timestamp()
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
 def to_fdb_request(tr: TakedownRequest) -> dict:
     sent = tr.sent_at
     return {
         "ref": tr.ref or f"req-{tr.id:08x}",
         "subject": tr.subject or tr.out_subject or "",
-        "sent_at": sent.timestamp() if sent else utcnow().timestamp(),
+        "sent_at": _epoch(sent),
         "law": law_key(tr),
         "answers": list(tr.reply_kinds or []),
     }

@@ -62,10 +62,14 @@ nach <code>systemctl restart brokershield</code> aktiv. SMTP ohne Konfiguration:
 document.getElementById('settings-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const form = ev.target;
-  const res = await fetch(form.action, {method: 'POST', body: new FormData(form)});
-  const data = await res.json();
-  alert(data.ok ? data.note : ('Fehler: ' + data.error));
-  if (data.ok) location.reload();
+  try {
+    const res = await fetch(form.action, {method: 'POST', body: new FormData(form)});
+    const data = await res.json();
+    alert(data.ok ? data.note : ('Fehler: ' + data.error));
+    if (data.ok) location.reload();
+  } catch (e) {
+    alert('Speichern fehlgeschlagen: ' + e);
+  }
 });
 </script>
 {% endblock %}

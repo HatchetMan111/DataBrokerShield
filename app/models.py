@@ -75,9 +75,11 @@ class TakedownRequest(Base):
     profile_id: Mapped[int] = mapped_column(Integer, index=True)
     broker_id: Mapped[int] = mapped_column(Integer, index=True)
     status: Mapped[str] = mapped_column(
-        Enum(RequestStatus), default=RequestStatus.planned, index=True
+        Enum(RequestStatus, create_constraint=False), default=RequestStatus.planned, index=True
     )
-    law_basis: Mapped[str] = mapped_column(Enum(LawBasis), default=LawBasis.gdpr)
+    law_basis: Mapped[str] = mapped_column(
+        Enum(LawBasis, create_constraint=False), default=LawBasis.gdpr
+    )
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -18,12 +18,10 @@
 <p>{{ total }} Treffer (Seite {{ page }})</p>
 
 <form id="bulk-form" method="post" action="/requests/bulk-create">
-  <input type="hidden" name="law_basis" value="DSGVO Art. 17" id="bulk-law">
-
   <div class="table-wrap"><table class="table" id="broker-table">
     <tr>
-      <th style="width:30px"><input type="checkbox" id="check-all" class="bulk-check" title="Alle auswählen"></th>
-      <th>Name</th><th>Region</th><th>Kategorie</th><th>Quelle</th><th>E-Mail</th><th>Opt-out</th><th></th>
+      <th scope="col" style="width:30px"><input type="checkbox" id="check-all" class="bulk-check" title="Alle auswählen"></th>
+      <th scope="col">Name</th><th scope="col">Region</th><th scope="col">Kategorie</th><th scope="col">Quelle</th><th scope="col">E-Mail</th><th scope="col">Opt-out</th><th scope="col"></th>
     </tr>
     {% for b in brokers %}
     <tr>
@@ -52,12 +50,12 @@
 <div class="bulk-bar" id="bulk-bar">
   <div>
     <span class="bulk-count" id="bulk-count">0</span> Broker ausgewählt
-    <select id="bulk-profile" name="profile_id" style="margin-left:1rem">
+    <select id="bulk-profile" name="profile_id" form="bulk-form" style="margin-left:1rem">
       {% for p in profiles %}
       <option value="{{ p.id }}">{{ p.first_name }} {{ p.last_name }}</option>
       {% endfor %}
     </select>
-    <select id="bulk-law-select" onchange="document.getElementById('bulk-law').value=this.value" style="margin-left:0.5rem">
+    <select id="bulk-law-select" name="law_basis" form="bulk-form" style="margin-left:0.5rem">
       <option value="DSGVO Art. 17">DSGVO Art. 17</option>
       <option value="CCPA">CCPA</option>
       <option value="Generisch">Generisch</option>

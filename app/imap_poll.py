@@ -24,7 +24,6 @@ import email.utils
 import html as html_mod
 import imaplib
 import re
-import smtplib  # noqa: F401 (nur für die Doku-Querverweise)
 from typing import Any
 
 from sqlalchemy import select
@@ -41,11 +40,22 @@ MAX_BODY_CHARS = 8000
 
 
 def _connect() -> imaplib.IMAP4_SSL:
-    """Verbindung zum Postfach. Test überschreiben diese Funktion (Fake-IMAP)."""
+    """Verbindung zum Postfach. Tests überschreiben diese Funktion (Fake-IMAP)."""
     s = get_settings()
-    imap = imaplib.IMAP4_SSL(s.imap_host, s.imap_port)
-    imap.login(s.imap_user, s.imap_password)
-    imap.select(s.imap_folder or "INBOX")
+    try:
+        imap = imaplib.IMAP4_SSL(s.imap_host, s.imap_port)
+        imap.login(s.imap_user, s.imap_password)
+        typ, _ = imap.select(s.imap_folder or "INBOX")
+        if typ != "OK":
+            raise RuntimeError(
+                f"IMAP-Ordner '{s.imap_folder}' nicht geöffnet ({typ}). "
+                "Ordnername in den Einstellungen prüfen (z. B. INBOX)."
+            )
+    except (imaplib.IMAP4.error, OSError) as exc:
+        raise RuntimeError(
+            f"IMAP-Verbindung/Login fehlgeschlagen ({s.imap_host}:{s.imap_port}): {exc!r}. "
+            "Host/Port/User/App-Passwort prüfen (Gmail/Outlook: App-Passwort, Zwei-Faktor an)."
+        ) from exc
     return imap
 
 

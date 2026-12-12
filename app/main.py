@@ -18,6 +18,79 @@ TEMPLATE_DIR = BASE_DIR / "app" / "templates"
 logger = logging.getLogger("brokershield")
 
 
+def _rebuild_stale_status_check(conn) -> None:
+    """Bestands-DBs mit veraltetem CHECK auf takedown_requests.status reparieren.
+
+    Erzeugt eine SQLite-Enum-Spalte einen CHECK mit den Statuswerten von
+    damals, schlägt jeder UPDATE auf einen neueren Status (z. B. 'mahnung')
+    fehl. Tabelle wird dann einmalig neu aufgebaut (Daten bleiben erhalten,
+    Spalten per ALTER vorher ergänzt). Normalfall ohne CHECK: no-op.
+    """
+    import re
+
+    from sqlalchemy import text
+
+    from .models import RequestStatus
+
+    row = conn.execute(
+        text("SELECT sql FROM sqlite_master WHERE type='table' AND name='takedown_requests'")
+    ).first()
+    if not row or not row[0]:
+        return
+    # Nur ein echtes CHECK (status IN (...)) zählt — 'next_check_at' enthält
+    # sonst fälschlich das Wort CHECK im DDL-Text.
+    match = re.search(r"CHECK\s*\(\s*status\s+IN\s*\(([^)]*)\)\)", row[0], re.I)
+    if not match:
+        return
+    allowed = set(re.findall(r"'([^']*)'", match.group(1)))
+    missing = [
+        m for m in RequestStatus
+        if m.name not in allowed and m.value not in allowed
+    ]
+    if not missing:
+        return
+    table = Base.metadata.tables["takedown_requests"]
+    conn.execute(text("ALTER TABLE takedown_requests RENAME TO takedown_requests_migbak"))
+    # Index-Namen wandern mit dem Rename mit -> vor dem Neuanlegen droppen,
+    # sonst kollidiert CREATE INDEX der neuen Tabelle.
+    for (idx_name,) in conn.execute(
+        text(
+            "SELECT name FROM sqlite_master WHERE type='index' "
+            "AND tbl_name='takedown_requests_migbak' AND name NOT LIKE 'sqlite_%'"
+        )
+    ).all():
+        conn.execute(text(f"DROP INDEX IF EXISTS {idx_name}"))
+    table.create(bind=conn)
+    old_cols = {
+        r[1] for r in conn.execute(text("PRAGMA table_info(takedown_requests_migbak)"))
+    }
+
+    def _expr(col) -> str:
+        if not col.nullable and col.name in old_cols:
+            # Altzeilen dürfen NULLs in heute NOT-NULL-Spalten haben → Default greift
+            if col.name == "status":
+                return "COALESCE(status, 'planned')"
+            if col.name == "law_basis":
+                return "COALESCE(law_basis, 'gdpr')"
+            if col.name in ("confirmation_pending", "escalation_stage"):
+                return f"COALESCE({col.name}, 0)"
+            if col.name.endswith("_at"):
+                return f"COALESCE({col.name}, CURRENT_TIMESTAMP)"
+            return f"COALESCE({col.name}, '')"
+        return col.name
+
+    common = [c for c in table.columns if c.name in old_cols]
+    cols = ", ".join(c.name for c in common)
+    exprs = ", ".join(_expr(c) for c in common)
+    conn.execute(
+        text(
+            f"INSERT INTO takedown_requests ({cols}) "
+            f"SELECT {exprs} FROM takedown_requests_migbak"
+        )
+    )
+    conn.execute(text("DROP TABLE takedown_requests_migbak"))
+
+
 def ensure_schema() -> None:
     """create_all + Migration für Bestandsdatenbanken.
 
@@ -44,6 +117,7 @@ def ensure_schema() -> None:
         for name, ddl in wanted.items():
             if name not in cols:
                 conn.execute(text(f"ALTER TABLE takedown_requests ADD COLUMN {name} {ddl}"))
+        _rebuild_stale_status_check(conn)
         conn.execute(
             text(
                 "UPDATE takedown_requests SET ref = 'req-' || printf('%08x', id) "
