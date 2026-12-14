@@ -1,0 +1,24 @@
+[Unit]
+Description=BrokerShield – fdb-Brokerliste aktualisieren (gepinnte Revision + Import)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=brokershield
+Group=brokershield
+WorkingDirectory=/opt/brokershield
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=BROKERSHIELD_DB=/var/lib/brokershield/data/brokershield.db
+# Keine EnvironmentFile: der Import braucht keine Secrets. Die Revision kommt
+# aus /opt/brokershield/fdb_ref.txt (vom Installer gepinnt, kein Auto-'main').
+ExecStart=/bin/sh -c 'ref=$$(cat /opt/brokershield/fdb_ref.txt) && git -C /opt/fdb fetch -q --depth 1 origin "$$ref" && git -C /opt/fdb checkout -q FETCH_HEAD && /opt/brokershield/venv/bin/python -m app.seed_fdb /opt/fdb/brokers.json'
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=600
+
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/fdb /var/lib/brokershield

@@ -1,0 +1,10 @@
+[Unit]
+Description=BrokerShield – IMAP-Poll alle 30 Minuten
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

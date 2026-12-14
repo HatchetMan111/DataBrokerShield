@@ -1,3 +1,7 @@
+# BrokerShield – Haupt-Unit (Single Source of Truth).
+# Der Installer schreibt diese Datei nach /etc/systemd/system/ und ersetzt
+# dabei den Platzhalter %WEB_PORT% durch den gewählten Port.
+# Bei manueller Installation den Platzhalter selbst durch den Port ersetzen!
 [Unit]
 Description=BrokerShield – lokales Datenbroker-Lösch-Dashboard
 After=network-online.target
@@ -9,19 +13,29 @@ User=brokershield
 Group=brokershield
 WorkingDirectory=/opt/brokershield
 Environment=PYTHONUNBUFFERED=1
-EnvironmentFile=-/etc/brokershield/brokershield.env
+Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=BROKERSHIELD_DB=/var/lib/brokershield/data/brokershield.db
 Environment=BROKERSHIELD_FDB_FILE=/opt/fdb/brokers.json
-ExecStart=/opt/brokershield/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 5
+EnvironmentFile=-/etc/brokershield/brokershield.env
+ExecStart=/opt/brokershield/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port %WEB_PORT% --timeout-graceful-shutdown 5
 Restart=always
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
+TimeoutStartSec=120
 
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
 ProtectHome=true
 ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ReadWritePaths=/var/lib/brokershield /etc/brokershield
 
 [Install]

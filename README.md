@@ -23,10 +23,10 @@ Datenquelle — fdb's eigener State-Store wird nicht benutzt.
 ## Installation (Proxmox VE, Einzeiler auf dem Host)
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/DataBrokerShield/main/install/brokershield.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/DataBrokerShield/v1.0.0/install/brokershield.sh)"
 ```
 
-> **Hinweis:** Der Installer klappt das Repo `HatchetMan111/DataBrokerShield` in den Container – bei einem Fork beide URLs (`UPSTREAM_REPO`, `SCRIPT_URL`) im Installer anpassen.
+> **Hinweis:** Der Installer ist auf eine feste Revision (`APP_REF` im Script-Kopf) gepinnt und klappt exakt diese Revision in den Container – kein ungeprüftes `main`. Zum Aktualisieren `APP_REF`/`FDB_REF` im Installer auf die neue Commit-SHA bzw. den neuen Release-Tag setzen (`git tag vX.Y.Z` auf dem Release-Commit). Bei einem Fork `UPSTREAM_REPO`, `APP_REF`, `FDB_REF` und `SCRIPT_URL` entsprechend anpassen.
 
 Der Installer (Community-Scripts-Stil) erstellt automatisch:
 - unprivilegierten LXC (Debian 13, Standard: 2 vCPU / 2 GB RAM / 8 GB Disk, `onboot: 1`)
@@ -143,7 +143,7 @@ Entfernt den Container inklusive aller Daten (Profile, Anfrage-Historie).
 
 ## Troubleshooting
 
-- **Volles Trace-Log bei Fehlern:** `DEBUG=1 bash -c "$(wget -qLO - …)"` schreibt jede Anweisung mit.
+- **Volles Trace-Log bei Fehlern:** `DEBUG=1 bash -c "$(wget -qLO - …)"` schreibt jede Anweisung mit – **Achtung:** Das Trace-Log kann Secrets enthalten (Passwort-Umgebung), danach nur gesichert weitergeben oder löschen.
 - Log auf dem Host: `/tmp/brokershield-install-*.log` · Log im Container: `/var/log/brokershield-install.log`
 - `journalctl -u brokershield -n 100` im Container (`pct enter <CTID>`)
 - Timer-Status: `systemctl list-timers | grep brokershield`
@@ -188,7 +188,7 @@ $ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.1.60:8080/healthz
 
 ```
 install/brokershield.sh   # Proxmox-Einzeiler-Installer (Host- + Gast-Phase + Timer)
-deploy/brokershield.service  # systemd-Unit (Referenz; Installer schreibt sie selbst)
+deploy/                      # systemd-Units+Timer (Single Source; Installer kopiert sie in den CT, Port via %WEB_PORT%-Platzhalter)
 app/                      # FastAPI-App (routers, templates, static)
 app/engine/               # vendorierte fdb-Engine (MIT) + learned.json + VENDORED.txt
 app/fdb_common.py         # Brücke: Shield-Objekte ↔ fdb-Dicts, Fristen

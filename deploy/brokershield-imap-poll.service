@@ -1,0 +1,23 @@
+[Unit]
+Description=BrokerShield – Broker-Antworten via IMAP einlesen
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=brokershield
+Group=brokershield
+WorkingDirectory=/opt/brokershield
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=BROKERSHIELD_DB=/var/lib/brokershield/data/brokershield.db
+EnvironmentFile=-/etc/brokershield/brokershield.env
+ExecStart=/opt/brokershield/venv/bin/python -m app.cli imap-poll
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=600
+
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/brokershield /etc/brokershield

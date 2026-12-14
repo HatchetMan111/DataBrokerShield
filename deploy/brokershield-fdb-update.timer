@@ -1,0 +1,10 @@
+[Unit]
+Description=BrokerShield – wöchentliches fdb-Broker-Update
+
+[Timer]
+OnBootSec=15min
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
